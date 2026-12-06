@@ -2,184 +2,211 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<title>nest</title>
+<title>Nest</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<div class="splash" id="splash">
-  <div class="sp-logo">nest</div>
-  <div class="sp-sub">твой музыкальный плеер</div>
-  <div class="sp-bar"><div class="sp-fill"></div></div>
-</div>
-
-<!-- Кастомная верхняя панель окна вместо белой рамки Windows -->
-<div class="win-bar pywebview-drag-region">
-  <div class="win-brand">nest</div>
-  <div class="win-ctrls">
-    <button class="w-btn" title="Свернуть" onclick="window.pywebview && pywebview.api.minimize()">
-      <svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
-    </button>
-    <button class="w-btn" title="Развернуть" onclick="window.pywebview && pywebview.api.toggle_max()">
-      <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
-    </button>
-    <button class="w-btn close" title="Закрыть" onclick="window.pywebview ? pywebview.api.close() : window.close()">
-      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
-    </button>
+<div class="app-shell">
+  <div class="splash" id="splash">
+    <div class="sp-logo">Nest</div>
+    <div class="sp-sub">твой музыкальный плеер</div>
+    <div class="sp-bar"><div class="sp-fill"></div></div>
   </div>
-</div>
 
-<!-- Окно входа и регистрации по почте -->
-<div class="auth-modal" id="authModal">
-  <div class="auth-card">
-    <div class="auth-title">Вход в nest</div>
-    <div class="auth-sub" id="authMsg">Введи почту и пароль для сохранения медиатеки</div>
-    <input id="authEmail" type="email" placeholder="Твоя почта (email)...">
-    <input id="authPass" type="password" placeholder="Пароль (от 4 символов)...">
-    <div id="codeBox" style="display:none">
-      <input id="authCode" type="text" maxlength="6" placeholder="6-значный код из письма...">
-      <button class="auth-btn" onclick="verifyCode()">Подтвердить код</button>
-    </div>
-    <button class="auth-btn" id="authSubmitBtn" onclick="submitAuth()">Продолжить</button>
-    <button class="auth-skip" onclick="skipAuth()">Продолжить как гость</button>
-  </div>
-</div>
-
-<div class="app">
-  <div class="rail">
-    <!-- Строгий минималистичный домик -->
-    <div class="r-btn act" title="Главная" onclick="setTab('all',this)">
-      <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z"/></svg>
-    </div>
-    <!-- Чёрно-белая эстетичная волна -->
-    <div class="r-btn" title="Моя волна" onclick="startWave(this)">
-      <svg viewBox="0 0 24 24"><path d="M2 12c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0M2 17c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0M2 7c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0"/></svg>
-    </div>
-    <!-- Минималистичное сердце -->
-    <div class="r-btn" title="Любимые" onclick="openSpecial('Избранное',this)">
-      <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.7-9.5-9.2C1 7.8 3.5 4.5 7 4.5c2.1 0 3.8 1.1 5 2.7 1.2-1.6 2.9-2.7 5-2.7 3.5 0 6 3.3 4.5 6.8-2 4.5-9.5 9.2-9.5 9.2z"/></svg>
-    </div>
-    <div class="r-sep"></div>
-    <div id="railPls" style="display:flex;flex-direction:column;gap:10px"></div>
-    <!-- Шестерёнка настроек -->
-    <div class="r-btn" style="margin-top:auto" title="Настройки" onclick="setTab('settings',this)">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+  <div class="win-bar pywebview-drag-region">
+    <div class="win-brand">Nest</div>
+    <div class="win-ctrls">
+      <button class="w-btn" title="Свернуть" onclick="window.pywebview && pywebview.api.minimize()">
+        <svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+      </button>
+      <button class="w-btn" title="Развернуть" onclick="window.pywebview && pywebview.api.toggle_max()">
+        <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+      </button>
+      <button class="w-btn close" title="Закрыть" onclick="window.pywebview ? pywebview.api.close() : window.close()">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
     </div>
   </div>
-  <div class="main">
-    <div class="topbar">
-      <div class="top-tabs">
-        <button class="t-tab act" id="tab_all" onclick="setTab('all')">Все</button>
-        <button class="t-tab" id="tab_playlists" onclick="setTab('playlists')">Плейлисты</button>
-        <button class="t-tab" id="tab_albums" onclick="setTab('albums')">Альбомы</button>
-        <button class="t-tab" id="tab_artists" onclick="setTab('artists')">Исполнители</button>
+
+  <!-- Окно входа и регистрации по почте -->
+  <div class="auth-modal" id="authModal">
+    <div class="auth-card">
+      <div class="auth-title">Вход в Nest</div>
+      <div class="auth-sub" id="authMsg">Введи почту и пароль для сохранения медиатеки</div>
+      <input id="authEmail" type="email" placeholder="Твоя почта (email)...">
+      <input id="authPass" type="password" placeholder="Пароль (от 4 символов)...">
+      <div id="codeBox" style="display:none">
+        <input id="authCode" type="text" maxlength="6" placeholder="6-значный код из письма...">
+        <button class="auth-btn" onclick="verifyCode()">Подтвердить код</button>
       </div>
-      <div class="top-actions">
-        <button class="t-ico" title="Создать плейлист" onclick="promptPlaylist()">
-          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
-        <label class="t-ico" title="Загрузить MP3">
-          <svg viewBox="0 0 24 24"><path d="M12 4v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
-          <input type="file" id="fIn" accept="audio/*" multiple>
-        </label>
-        <div class="search-wrap">
-          <button class="t-ico" title="Поиск" onclick="toggleSearchBox()">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <button class="auth-btn" id="authSubmitBtn" onclick="submitAuth()">Продолжить</button>
+      <button class="auth-skip" onclick="skipAuth()">Продолжить как гость</button>
+    </div>
+  </div>
+
+  <!-- Окно импорта плейлистов и Избранного с других площадок -->
+  <div class="auth-modal" id="importModal">
+    <div class="auth-card" style="width:420px">
+      <div class="auth-title">Перенос музыки в Nest</div>
+      <div class="auth-sub" id="importMsg">Вставь ссылку на открытый плейлист (YouTube, SoundCloud, Яндекс Музыка) или список треков построчно</div>
+      <select id="importTarget" class="auth-select">
+        <option value="Избранное">Куда: Избранное (Любимые)</option>
+        <option value="__new__">Создать новый плейлист...</option>
+      </select>
+      <input id="importNewName" type="text" placeholder="Название нового плейлиста..." style="display:none">
+      <input id="importUrl" type="text" placeholder="Ссылка на плейлист (https://...)">
+      <textarea id="importText" rows="5" placeholder="Или вставь треки списком (каждый с новой строки):&#10;madk1d - Барыга&#10;FORTUNA 812 - trytofriend"></textarea>
+      <button class="auth-btn" id="importSubmitBtn" onclick="submitImport()">Перенести треки</button>
+      <button class="auth-skip" onclick="closeImportModal()">Закрыть</button>
+    </div>
+  </div>
+
+  <div class="app">
+    <div class="rail">
+      <div class="r-btn act" title="Главная" onclick="setTab('all',this)">
+        <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+      </div>
+      <div class="r-btn" title="Моя волна" onclick="startWave(this)">
+        <svg viewBox="0 0 24 24"><path d="M2 12c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0M2 17c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0M2 7c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0"/></svg>
+      </div>
+      <div class="r-btn" title="Любимые" onclick="openSpecial('Избранное',this)">
+        <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.7-9.5-9.2C1 7.8 3.5 4.5 7 4.5c2.1 0 3.8 1.1 5 2.7 1.2-1.6 2.9-2.7 5-2.7 3.5 0 6 3.3 4.5 6.8-2 4.5-9.5 9.2-9.5 9.2z"/></svg>
+      </div>
+      <div class="r-sep"></div>
+      <div id="railPls" style="display:flex;flex-direction:column;gap:10px"></div>
+      <div class="r-btn" style="margin-top:auto" title="Настройки" onclick="setTab('settings',this)">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+      </div>
+    </div>
+    <div class="main">
+      <div class="topbar">
+        <div class="top-tabs">
+          <button class="t-tab act" id="tab_all" onclick="setTab('all')">Все</button>
+          <button class="t-tab" id="tab_playlists" onclick="setTab('playlists')">Плейлисты</button>
+          <button class="t-tab" id="tab_albums" onclick="setTab('albums')">Альбомы</button>
+          <button class="t-tab" id="tab_artists" onclick="setTab('artists')">Исполнители</button>
+        </div>
+        <div class="top-actions">
+          <button class="t-ico" title="Перенести плейлист / Избранное" onclick="openImportModal()">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
           </button>
-          <input id="qIn" placeholder="Трек или артист..." onkeydown="if(event.key==='Enter')doSearch()">
+          <button class="t-ico" title="Создать плейлист" onclick="promptPlaylist()">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <label class="t-ico" title="Загрузить MP3">
+            <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 19h16"/></svg>
+            <input type="file" id="fIn" accept="audio/*" multiple>
+          </label>
+          <div class="search-wrap">
+            <button class="t-ico" title="Поиск" onclick="toggleSearchBox()">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            </button>
+            <input id="qIn" placeholder="Трек или артист..." onkeydown="if(event.key==='Enter')doSearch()">
+          </div>
         </div>
       </div>
+      <div class="content" id="content"></div>
     </div>
-    <div class="content" id="content"></div>
-  </div>
 
-  <div class="lyrics-pane">
-    <div class="lp-head"><span>ТЕКСТ ПЕСНИ</span></div>
-    <div class="lp-body" id="lyricsBox">
-      <div class="l-line act">Включи любой трек, чтобы здесь появился текст...</div>
-    </div>
-  </div>
-</div>
-
-<div class="dock">
-  <div class="d-left">
-    <div class="d-art" id="dArt" onclick="openFS()" title="На весь экран">
-      <svg viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-    </div>
-    <div class="d-info">
-      <div class="d-title" id="dTitle" onclick="openFS()">Выбери трек</div>
-      <div class="d-sub" id="dSub" onclick="openCurrentArtist()">nest</div>
-    </div>
-    <button class="icon-btn" id="dockFav" title="В любимые" onclick="favCurrent()">
-      <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.7-9.5-9.2C1 7.8 3.5 4.5 7 4.5c2.1 0 3.8 1.1 5 2.7 1.2-1.6 2.9-2.7 5-2.7 3.5 0 6 3.3 4.5 6.8-2 4.5-9.5 9.2-9.5 9.2z"/></svg>
-    </button>
-  </div>
-
-  <div class="d-center">
-    <div class="d-btns">
-      <button class="icon-btn" title="Предыдущий" onclick="prevTrack()">
-        <svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8v16zM5 19V5"/></svg>
-      </button>
-      <button class="play-circle" id="playBtn" onclick="togglePlay()">
-        <svg viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>
-      </button>
-      <button class="icon-btn" title="Следующий" onclick="nextTrack()">
-        <svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg>
-      </button>
-    </div>
-    <div class="prog-wrap">
-      <span id="tCur">0:00</span>
-      <input type="range" id="seek" value="0" min="0" max="100" oninput="seekTo(this.value)">
-      <span id="tDur">0:00</span>
-    </div>
-  </div>
-
-  <div style="display:flex;align-items:center;gap:12px;width:165px;justify-content:flex-end">
-    <button class="icon-btn" id="volBtn" title="Звук" onclick="toggleMute()">
-      <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-    </button>
-    <input type="range" id="volRange" min="0" max="100" value="80" style="width:68px;flex:none" oninput="setVol(this.value)">
-    <button class="icon-btn" title="На весь экран" onclick="openFS()">
-      <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-    </button>
-  </div>
-</div>
-
-<div class="fs-overlay" id="fsOverlay">
-  <div class="fs-blur-bg" id="fsBlurBg"></div>
-  <button class="fs-close" onclick="closeFS()">
-    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
-  </button>
-  <div class="fs-box">
-    <div class="fs-left">
-      <div class="fs-cover" id="fsCover"></div>
-      <div class="fs-title" id="fsTitle">Выбери трек</div>
-      <div class="fs-sub" id="fsSub">nest</div>
-      <div class="d-btns" style="margin-bottom:20px">
-        <button class="icon-btn" style="color:#fff" onclick="prevTrack()">
-          <svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M19 20L9 12l10-8v16zM5 19V5"/></svg>
+    <div class="lyrics-pane" id="lyricsPane">
+      <div class="lp-head">
+        <span>ТЕКСТ ПЕСНИ</span>
+        <button class="icon-btn" title="Скрыть текст" onclick="toggleLyricsPane()">
+          <svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
-        <button class="play-circle" style="width:48px;height:48px;background:#fff;color:#000" id="fsPlayBtn" onclick="togglePlay()">
+      </div>
+      <div class="lp-body" id="lyricsBox">
+        <div class="l-line act">Включи любой трек, чтобы здесь появился текст...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Компактный плавающий док по центру снизу -->
+  <div class="dock">
+    <div class="d-left">
+      <div class="d-art" id="dArt" onclick="openFS()" title="На весь экран">
+        <svg viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </div>
+      <div class="d-info">
+        <div class="d-title" id="dTitle" onclick="openFS()">Выбери трек</div>
+        <div class="d-sub" id="dSub" onclick="openCurrentArtist()">Nest</div>
+      </div>
+      <button class="icon-btn" id="dockFav" title="В любимые" onclick="favCurrent()">
+        <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.7-9.5-9.2C1 7.8 3.5 4.5 7 4.5c2.1 0 3.8 1.1 5 2.7 1.2-1.6 2.9-2.7 5-2.7 3.5 0 6 3.3 4.5 6.8-2 4.5-9.5 9.2-9.5 9.2z"/></svg>
+      </button>
+    </div>
+
+    <div class="d-center">
+      <div class="d-btns">
+        <button class="icon-btn" title="Предыдущий" onclick="prevTrack()">
+          <svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8v16zM5 19V5"/></svg>
+        </button>
+        <button class="play-circle" id="playBtn" onclick="togglePlay()">
           <svg viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>
         </button>
-        <button class="icon-btn" style="color:#fff" onclick="nextTrack()">
-          <svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg>
+        <button class="icon-btn" title="Следующий" onclick="nextTrack()">
+          <svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg>
         </button>
       </div>
-      <div class="prog-wrap" style="color:rgba(255,255,255,0.6)">
-        <span id="fsCur">0:00</span>
-        <input type="range" id="fsSeek" value="0" min="0" max="100" style="accent-color:#fff" oninput="seekTo(this.value)">
-        <span id="fsDur">0:00</span>
+      <div class="prog-wrap">
+        <span id="tCur">0:00</span>
+        <input type="range" id="seek" value="0" min="0" max="100" oninput="seekTo(this.value)">
+        <span id="tDur">0:00</span>
       </div>
     </div>
-    <div class="fs-lyrics" id="fsLyrics">
-      <div class="l-line act">Включи трек, чтобы увидеть текст...</div>
+
+    <div class="d-right">
+      <button class="icon-btn" id="lyricsToggleBtn" title="Текст песни" onclick="toggleLyricsPane()">
+        <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/></svg>
+      </button>
+      <button class="icon-btn" id="volBtn" title="Звук" onclick="toggleMute()">
+        <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+      </button>
+      <input type="range" id="volRange" min="0" max="100" value="80" style="width:62px;flex:none" oninput="setVol(this.value)">
+      <button class="icon-btn" title="На весь экран" onclick="openFS()">
+        <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Полноэкранный плеер -->
+  <div class="fs-overlay" id="fsOverlay">
+    <div class="fs-blur-bg" id="fsBlurBg"></div>
+    <button class="fs-close" onclick="closeFS()">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="fs-box">
+      <div class="fs-left">
+        <div class="fs-cover" id="fsCover"></div>
+        <div class="fs-title" id="fsTitle">Выбери трек</div>
+        <div class="fs-sub" id="fsSub">Nest</div>
+        <div class="d-btns" style="margin-bottom:20px">
+          <button class="icon-btn" style="color:#fff" onclick="prevTrack()">
+            <svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M19 20L9 12l10-8v16zM5 19V5"/></svg>
+          </button>
+          <button class="play-circle" id="fsPlayBtn" style="width:44px;height:44px;background:#fff;color:#000" onclick="togglePlay()">
+            <svg viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>
+          </button>
+          <button class="icon-btn" style="color:#fff" onclick="nextTrack()">
+            <svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg>
+          </button>
+        </div>
+        <div class="prog-wrap" style="color:rgba(255,255,255,0.6)">
+          <span id="fsCur">0:00</span>
+          <input type="range" id="fsSeek" value="0" min="0" max="100" style="accent-color:#fff" oninput="seekTo(this.value)">
+          <span id="fsDur">0:00</span>
+        </div>
+      </div>
+      <div class="fs-lyrics" id="fsLyrics">
+        <div class="l-line act">Включи трек, чтобы увидеть текст...</div>
+      </div>
     </div>
   </div>
 </div>
 
 <audio id="audio"></audio>
+<script src="https://jsdelivr.net"></script>
 <script src="/static/app.js"></script>
-  <script src="https://jsdelivr.net"></script>
 <script>
 window.addEventListener('DOMContentLoaded', () => {
   setTimeout(() => {
