@@ -7,6 +7,7 @@ import smtplib
 import urllib.request
 from email.message import EmailMessage
 from urllib.parse import quote
+from concurrent.futures import ThreadPoolExecutor
 from werkzeug.security import generate_password_hash, check_password_hash
 import yt_dlp
 import syncedlyrics
@@ -17,8 +18,7 @@ app.config['UPLOAD_FOLDER'] = os.path.join('static', 'uploads')
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(os.path.join('static', 'wallpapers'), exist_ok=True)
 
-# Настройки почты (задаются в Environment Variables на Render: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS)
-SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.yandex.ru')
+SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.yandex.ru').strip()
 SMTP_PORT = int(os.environ.get('SMTP_PORT', 465))
 SMTP_USER = os.environ.get('SMTP_USER', '').strip()
 SMTP_PASS = os.environ.get('SMTP_PASS', '').strip()
@@ -80,28 +80,34 @@ def get_user_db(uid):
 def send_email_code(to_email, code):
     print(f"[NEST AUTH] Код для {to_email}: {code}")
     if not SMTP_USER or not SMTP_PASS:
-        return False
+        return False, "Не заданы SMTP_USER / SMTP_PASS в Render Environment"
     try:
         msg = EmailMessage()
         msg['Subject'] = f'Nest — код подтверждения: {code}'
         msg['From'] = f'Nest Music <{SMTP_USER}>'
         msg['To'] = to_email
-        msg.set_content(f'Твой код подтверждения для входа в Nest: {code}\nКод действителен 10 минут.')
+        msg.set_content(f'Твой код подтверждения для входа в Nest: {code}')
         msg.add_alternative(f"""
         <div style="font-family:Inter,Arial,sans-serif;background:#0b0c0a;color:#fff;padding:28px;border-radius:16px;max-width:420px">
-          <div style="font-size:24px;font-weight:800;letter-spacing:-0.5px;margin-bottom:8px">Nest</div>
+          <div style="font-size:24px;font-weight:800;margin-bottom:8px">Nest</div>
           <div style="color:#a1a1aa;font-size:14px;margin-bottom:20px">Твой код подтверждения регистрации:</div>
           <div style="font-size:32px;font-weight:800;letter-spacing:6px;background:#18191b;padding:14px 20px;border-radius:12px;text-align:center">{code}</div>
-          <div style="color:#71717a;font-size:12px;margin-top:18px">Если ты не запрашивал код, просто проигнорируй это письмо.</div>
         </div>
         """, subtype='html')
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=10) as smtp:
-            smtp.login(SMTP_USER, SMTP_PASS)
-            smtp.send_message(msg)
-        return True
+
+        if SMTP_PORT == 587:
+            with smtplib.SMTP(SMTP_HOST, 587, timeout=10) as smtp:
+                smtp.starttls()
+                smtp.login(SMTP_USER, SMTP_PASS)
+                smtp.send_message(msg)
+        else:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=10) as smtp:
+                smtp.login(SMTP_USER, SMTP_PASS)
+                smtp.send_message(msg)
+        return True, ""
     except Exception as e:
         print(f"[NEST SMTP ERROR] {e}")
-        return False
+        return False, str(e)
 
 
 @app.route('/auth/send_code', methods=['POST'])
@@ -118,11 +124,11 @@ def auth_send_code():
         return jsonify({'error': 'Неверный пароль'}), 401
     code = str(random.randint(100000, 999999))
     PENDING_CODES[email] = {'code': code, 'password': generate_password_hash(password), 'ts': time.time()}
-    sent = send_email_code(email, code)
+    sent, err_msg = send_email_code(email, code)
     if sent:
         msg = f'Код отправлен на {email}! Проверь входящие или Спам.'
     else:
-        msg = f'SMTP не настроен на сервере. Временный код: {code}'
+        msg = f'Код: {code} ({err_msg})'
     return jsonify({'ok': True, 'needCode': True, 'message': msg})
 
 
@@ -139,8 +145,6 @@ def auth_verify():
     get_user_db(email)
     save_all(all_data)
     return jsonify({'ok': True, 'uid': email, 'email': email})
-
-
 @app.route('/proxy_img')
 def proxy_img():
     img_url = request.args.get('url', '')
@@ -152,12 +156,13 @@ def proxy_img():
             return Response(resp.read(), content_type=resp.headers.get('Content-Type', 'image/jpeg'))
     except Exception:
         return "", 404
+
+
 def resolve_audio_url(search_query):
     cached = STREAM_CACHE.get(search_query)
     if cached and time.time() - cached.get('ts', 0) < 3600:
         return cached
 
-    # 1. SoundCloud (прямой MP3 или HLS .m3u8)
     ydl_opts = {
         'quiet': True,
         'no_warnings': True,
@@ -177,7 +182,6 @@ def resolve_audio_url(search_query):
     except Exception:
         pass
 
-    # 2. Резерв: Audius Open API
     try:
         s_url = f"https://audius.co{quote(search_query)}&app_name=Nest"
         req = urllib.request.Request(s_url, headers={'User-Agent': 'Mozilla/5.0'})
@@ -291,8 +295,6 @@ def search_tracks():
         artists.insert(0, {'name': q, 'cover': tracks[0]['cover'] if tracks else ''})
 
     return jsonify({'tracks': tracks, 'artists': artists[:6], 'albums': albums[:6]})
-
-
 @app.route('/album_tracks')
 def get_album_tracks():
     url = request.args.get('url', '').strip()
@@ -343,6 +345,8 @@ def get_artist():
 
     artist_cover = next((t['cover'] for t in tracks if t.get('cover')), '')
     return jsonify({'name': name, 'cover': artist_cover, 'tracks': tracks})
+
+
 @app.route('/wave')
 def get_wave():
     uid = request.args.get('uid', 'default')
@@ -400,8 +404,6 @@ def get_wave():
 
     random.shuffle(tracks)
     return jsonify({'seed': seed, 'tracks': tracks[:15]})
-
-
 @app.route('/lyrics')
 def get_lyrics():
     title = request.args.get('title', '').strip()
@@ -470,6 +472,8 @@ def get_lyrics():
             return jsonify({'lines': parsed[:180]})
 
     return jsonify({'lines': []})
+
+
 @app.route('/stream')
 def stream_track():
     q = request.args.get('q', '').strip()
@@ -481,9 +485,41 @@ def stream_track():
     return jsonify({'audioUrl': stream_obj['url']})
 
 
+def extract_yandex_playlist_tracks(url):
+    tracks = []
+    try:
+        req = urllib.request.Request(url, headers={
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
+            'Accept-Language': 'ru-RU,ru;q=0.9'
+        })
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            html = resp.read().decode('utf-8', errors='ignore')
+        titles = re.findall(r'"title"\s*:\s*"([^"\\]+)"\s*,\s*"artists"\s*:\s*\[\s*\{[^\}]*?"name"\s*:\s*"([^"\\]+)"', html)
+        seen = set()
+        for t_name, a_name in titles:
+            q = f"{a_name} - {t_name}"
+            if q.lower() not in seen:
+                seen.add(q.lower())
+                tracks.append(q)
+    except Exception:
+        pass
+    return tracks[:40]
+
+
+@app.route('/upload_wallpaper', methods=['POST'])
+def upload_wallpaper():
+    file = request.files.get('wall')
+    if not file or not file.filename:
+        return jsonify({'error': 'Файл не выбран'}), 400
+    ext = os.path.splitext(file.filename)[1].lower() or '.jpg'
+    fname = f"wall_{int(time.time() * 1000)}{ext}"
+    wall_dir = os.path.join('static', 'wallpapers')
+    os.makedirs(wall_dir, exist_ok=True)
+    file.save(os.path.join(wall_dir, fname))
+    is_video = ext in ('.mp4', '.webm', '.mov')
+    return jsonify({'ok': True, 'url': f"/static/wallpapers/{fname}", 'isVideo': is_video})
 @app.route('/import_playlist', methods=['POST'])
 def import_playlist():
-    from concurrent.futures import ThreadPoolExecutor
     data = request.json or {}
     user_db = get_user_db(data.get('uid', 'default'))
     target = (data.get('target') or 'Избранное').strip()
@@ -494,25 +530,33 @@ def import_playlist():
         user_db['playlists'][target] = []
 
     imported_items = []
+    query_lines = []
     ydl_opts = {'quiet': True, 'no_warnings': True, 'extract_flat': 'in_playlist', 'socket_timeout': 6}
 
     if url:
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(url, download=False)
-                entries = info.get('entries', []) if info else []
-                imported_items.extend(parse_yt_entries(entries[:50]))
-        except Exception:
-            pass
+        if 'music.yandex.' in url:
+            query_lines.extend(extract_yandex_playlist_tracks(url))
+        else:
+            try:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(url, download=False)
+                    entries = info.get('entries', []) if info else []
+                    imported_items.extend(parse_yt_entries(entries[:40]))
+            except Exception:
+                pass
 
     if raw_text:
-        lines = [re.sub(r'^\d+[\.\)\-\s]+', '', line).strip() for line in raw_text.splitlines() if line.strip()][:35]
+        for line in raw_text.splitlines():
+            clean = re.sub(r'^\d+[\.\)\-\s]+', '', line).strip()
+            if clean:
+                query_lines.append(clean)
 
-        def fetch_one(query_line):
+    if query_lines:
+        def fetch_one(q_line):
             for pref in ['scsearch1:', 'ytmsearch1:']:
                 try:
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                        info = ydl.extract_info(pref + query_line, download=False)
+                        info = ydl.extract_info(pref + q_line, download=False)
                         entries = info.get('entries', []) if info else []
                         parsed = parse_yt_entries(entries[:1])
                         if parsed:
@@ -521,8 +565,8 @@ def import_playlist():
                     pass
             return None
 
-        with ThreadPoolExecutor(max_workers=6) as ex:
-            for res in ex.map(fetch_one, lines):
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            for res in ex.map(fetch_one, query_lines[:25]):
                 if res:
                     imported_items.append(res)
 
@@ -550,7 +594,6 @@ def import_playlist():
 
     save_all(all_data)
     return jsonify({'ok': True, 'added': added, 'db': user_db})
-
 
 
 @app.route('/save_external', methods=['POST'])
