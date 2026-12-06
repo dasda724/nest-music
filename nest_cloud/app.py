@@ -10,7 +10,7 @@ from urllib.parse import quote
 from werkzeug.security import generate_password_hash, check_password_hash
 import yt_dlp
 import syncedlyrics
-from flask import Flask, render_template, request, jsonify, Response, stream_with_context
+from flask import Flask, render_template, request, jsonify, Response, stream_with_context, redirect
 
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = os.path.join('static', 'uploads')
@@ -85,6 +85,7 @@ def send_email_code(to_email, code):
         return True
     except Exception:
         return False
+
 @app.route('/auth/send_code', methods=['POST'])
 def auth_send_code():
     data = request.json or {}
@@ -92,13 +93,11 @@ def auth_send_code():
     password = data.get('password', '').strip()
     if not email or '@' not in email or len(password) < 4:
         return jsonify({'error': 'Введи почту и пароль (от 4 символов)'}), 400
-
     acc = all_data['accounts'].get(email)
     if acc:
         if check_password_hash(acc['password'], password):
             return jsonify({'ok': True, 'loggedIn': True, 'uid': email, 'email': email})
         return jsonify({'error': 'Неверный пароль'}), 401
-
     code = str(random.randint(100000, 999999))
     PENDING_CODES[email] = {'code': code, 'password': generate_password_hash(password), 'ts': time.time()}
     sent = send_email_code(email, code)
@@ -118,7 +117,6 @@ def auth_verify():
     get_user_db(email)
     save_all(all_data)
     return jsonify({'ok': True, 'uid': email, 'email': email})
-
 @app.route('/proxy_img')
 def proxy_img():
     img_url = request.args.get('url', '')
@@ -131,18 +129,16 @@ def proxy_img():
     except Exception:
         return "", 404
 
-AUDIO_FORMAT = 'bestaudio[protocol^=http][protocol!=m3u8][protocol!=m3u8_native]/best[protocol^=http]'
-
 def resolve_audio_url(search_query):
     cached = STREAM_CACHE.get(search_query)
     if cached and time.time() - cached.get('ts', 0) < 3600:
         return cached
 
-    # 1. SoundCloud прогрессивный MP3 (работает на Render без блокировок)
+    # 1. SoundCloud (поддерживает и прямой MP3, и HLS .m3u8 через hls.js)
     ydl_opts = {
         'quiet': True,
         'no_warnings': True,
-        'format': 'http_mp3_1_0/bestaudio[protocol^=http][protocol!=m3u8]/bestaudio/best',
+        'format': 'http_mp3_1_0/bestaudio/best',
         'socket_timeout': 6,
         'noplaylist': True
     }
@@ -151,18 +147,14 @@ def resolve_audio_url(search_query):
             info = ydl.extract_info(f"scsearch1:{search_query}", download=False)
             for entry in info.get('entries', []):
                 if entry and entry.get('url'):
-                    obj = {
-                        'url': entry['url'],
-                        'headers': entry.get('http_headers', {'User-Agent': 'Mozilla/5.0'}),
-                        'ts': time.time()
-                    }
+                    obj = {'url': entry['url'], 'ts': time.time()}
                     STREAM_CACHE[search_query] = obj
                     save_stream_cache()
                     return obj
     except Exception:
         pass
 
-    # 2. Резерв: Audius Open API (полные треки без капчи)
+    # 2. Резерв: Audius Open API (полные треки без блокировок)
     try:
         s_url = f"https://audius.co{quote(search_query)}&app_name=nest"
         req = urllib.request.Request(s_url, headers={'User-Agent': 'Mozilla/5.0'})
@@ -170,7 +162,7 @@ def resolve_audio_url(search_query):
             data = json.loads(resp.read().decode('utf-8'))
             for item in data.get('data', []):
                 if item.get('id'):
-                    obj = {'url': f"https://audius.co{item['id']}/stream?app_name=nest", 'headers': {'User-Agent': 'Mozilla/5.0'}, 'ts': time.time()}
+                    obj = {'url': f"https://audius.co{item['id']}/stream?app_name=nest", 'ts': time.time()}
                     STREAM_CACHE[search_query] = obj
                     save_stream_cache()
                     return obj
@@ -178,8 +170,6 @@ def resolve_audio_url(search_query):
         pass
 
     return None
-
-
 
 def parse_yt_entries(entries, default_artist=''):
     items = []
@@ -446,37 +436,10 @@ def stream_track():
     q = request.args.get('q', '').strip()
     if not q:
         return jsonify({'error': 'Нет запроса'}), 400
-    return jsonify({'audioUrl': f"/proxy_audio?q={quote(q, safe='')}"})
-
-@app.route('/proxy_audio')
-def proxy_audio():
-    q = request.args.get('q', '').strip()
-    if not q:
-        return "No query", 400
     stream_obj = resolve_audio_url(q)
     if not stream_obj:
-        return "Not found", 404
-    try:
-        headers = dict(stream_obj['headers'])
-        if 'Range' in request.headers:
-            headers['Range'] = request.headers['Range']
-        req = urllib.request.Request(stream_obj['url'], headers=headers)
-        upstream = urllib.request.urlopen(req, timeout=12)
-        def generate():
-            while True:
-                chunk = upstream.read(65536)
-                if not chunk:
-                    break
-                yield chunk
-        resp_headers = {'Content-Type': upstream.headers.get('Content-Type', 'audio/mpeg'), 'Accept-Ranges': 'bytes'}
-        for h in ('Content-Length', 'Content-Range'):
-            if upstream.headers.get(h):
-                resp_headers[h] = upstream.headers.get(h)
-        return Response(stream_with_context(generate()), status=upstream.status, headers=resp_headers)
-    except Exception as e:
-        STREAM_CACHE.pop(q, None)
-        save_stream_cache()
-        return str(e), 500
+        return jsonify({'error': 'Не найдено'}), 404
+    return jsonify({'audioUrl': stream_obj['url']})
 
 @app.route('/save_external', methods=['POST'])
 def save_external():
@@ -557,3 +520,4 @@ def toggle_playlist_track():
             user_db['playlists'][pl_name].append(track_id)
         save_all(all_data)
     return jsonify(user_db)
+
