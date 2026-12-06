@@ -133,55 +133,52 @@ def proxy_img():
 
 AUDIO_FORMAT = 'bestaudio[protocol^=http][protocol!=m3u8][protocol!=m3u8_native]/best[protocol^=http]'
 
-PIPED_INSTANCES = [
-    'https://kavin.rocks',
-    'https://private.coffee',
-    'https://adminforge.de'
-]
-
 def resolve_audio_url(search_query):
     cached = STREAM_CACHE.get(search_query)
-    if cached and time.time() - cached.get('ts', 0) < 3600 and '.m3u8' not in cached.get('url', ''):
+    if cached and time.time() - cached.get('ts', 0) < 3600:
         return cached
 
-    for base in PIPED_INSTANCES:
-        try:
-            s_url = f"{base}/search?q={quote(search_query)}&filter=music_songs"
-            req = urllib.request.Request(s_url, headers={'User-Agent': 'Mozilla/5.0'})
-            with urllib.request.urlopen(req, timeout=4) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-                items = data.get('items', [])
-                if items:
-                    vid = items[0].get('url', '').split('v=')[-1]
-                    if vid:
-                        st_url = f"{base}/streams/{vid}"
-                        req2 = urllib.request.Request(st_url, headers={'User-Agent': 'Mozilla/5.0'})
-                        with urllib.request.urlopen(req2, timeout=4) as resp2:
-                            st_data = json.loads(resp2.read().decode('utf-8'))
-                            streams = st_data.get('audioStreams', [])
-                            if streams:
-                                best = sorted(streams, key=lambda x: x.get('bitrate', 0), reverse=True)[0]
-                                if best.get('url'):
-                                    obj = {'url': best['url'], 'headers': {'User-Agent': 'Mozilla/5.0'}, 'ts': time.time()}
-                                    STREAM_CACHE[search_query] = obj
-                                    save_stream_cache()
-                                    return obj
-        except Exception:
-            continue
-
-    ydl_opts = {'quiet': True, 'no_warnings': True, 'format': AUDIO_FORMAT, 'socket_timeout': 6, 'noplaylist': True}
+    # 1. SoundCloud прогрессивный MP3 (работает на Render без блокировок)
+    ydl_opts = {
+        'quiet': True,
+        'no_warnings': True,
+        'format': 'http_mp3_1_0/bestaudio[protocol^=http][protocol!=m3u8]/bestaudio/best',
+        'socket_timeout': 6,
+        'noplaylist': True
+    }
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(f"scsearch1:{search_query}", download=False)
             for entry in info.get('entries', []):
-                if entry and entry.get('url') and '.m3u8' not in entry['url']:
-                    obj = {'url': entry['url'], 'headers': entry.get('http_headers', {'User-Agent': 'Mozilla/5.0'}), 'ts': time.time()}
+                if entry and entry.get('url'):
+                    obj = {
+                        'url': entry['url'],
+                        'headers': entry.get('http_headers', {'User-Agent': 'Mozilla/5.0'}),
+                        'ts': time.time()
+                    }
                     STREAM_CACHE[search_query] = obj
                     save_stream_cache()
                     return obj
     except Exception:
         pass
+
+    # 2. Резерв: Audius Open API (полные треки без капчи)
+    try:
+        s_url = f"https://audius.co{quote(search_query)}&app_name=nest"
+        req = urllib.request.Request(s_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+            for item in data.get('data', []):
+                if item.get('id'):
+                    obj = {'url': f"https://audius.co{item['id']}/stream?app_name=nest", 'headers': {'User-Agent': 'Mozilla/5.0'}, 'ts': time.time()}
+                    STREAM_CACHE[search_query] = obj
+                    save_stream_cache()
+                    return obj
+    except Exception:
+        pass
+
     return None
+
 
 
 def parse_yt_entries(entries, default_artist=''):
