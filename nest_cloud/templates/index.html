@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>Nest</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body>
 <div class="app-shell">
@@ -192,6 +192,20 @@
           </button>
         </div>
         <div class="prog-wrap" style="color:rgba(255,255,255,0.6)">
+                  <div class="prog-wrap" style="color:rgba(255,255,255,0.6)">
+          <span id="fsCur">0:00</span>
+          <input type="range" id="fsSeek" value="0" min="0" max="100" style="accent-color:#fff" oninput="seekTo(this.value)">
+          <span id="fsDur">0:00</span>
+        </div>
+        <!-- ВОТ СЮДА ДОБАВЛЯЕМ ГРОМКОСТЬ -->
+        <div class="prog-wrap" style="color:rgba(255,255,255,0.6);margin-top:14px;width:180px">
+          <button class="icon-btn" id="fsVolBtn" style="color:#fff" title="Звук" onclick="toggleMute()">
+            <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          </button>
+          <input type="range" id="fsVolRange" min="0" max="100" value="80" style="accent-color:#fff" oninput="setVol(this.value)">
+        </div>
+      </div>
+
           <span id="fsCur">0:00</span>
           <input type="range" id="fsSeek" value="0" min="0" max="100" style="accent-color:#fff" oninput="seekTo(this.value)">
           <span id="fsDur">0:00</span>
@@ -206,7 +220,7 @@
 
 <audio id="audio"></audio>
 <script src="https://jsdelivr.net"></script>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=3"></script>
 <script>
 window.addEventListener('DOMContentLoaded', () => {
   setTimeout(() => {
