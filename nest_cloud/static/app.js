@@ -6,32 +6,52 @@ if (!uid) {
   localStorage.setItem('music_uid', uid);
 }
 
-// Сюда добавляй свои обои (положи файлы в static/wallpapers/ и впиши пути ниже)
+// Сюда можешь добавлять свои обои из папки static/wallpapers/
 const CUSTOM_WALLPAPERS = [
   { id: 'none', name: 'Без обоев', url: '' },
-  { id: 'smoke', name: 'Дымка', url: 'linear-gradient(135deg, #1f2024 0%, #090a0c 100%)' },
-  { id: 'midnight', name: 'Полночь', url: 'linear-gradient(135deg, #171c26 0%, #090b0f 100%)' }
+  { id: 'anim:aurora', name: 'Анимация: Сияние', url: 'anim:aurora' },
+  { id: 'anim:pulse', name: 'Анимация: Пульс', url: 'anim:pulse' },
+  { id: 'smoke', name: 'Дымка', url: 'linear-gradient(135deg, #272930 0%, #090a0c 100%)' }
 ];
 
-function applyWallpaper(val) {
+function applyWallpaper(val, isVideo = false) {
   const root = document.documentElement;
+  const vid = document.getElementById('wallVideo');
+  document.body.classList.remove('has-wallpaper', 'has-video-wall', 'wall-anim-aurora', 'wall-anim-pulse');
+  if (vid) { vid.pause(); vid.removeAttribute('src'); vid.load(); }
+
   if (!val) {
     root.style.setProperty('--wall-img', 'none');
-    document.body.classList.remove('has-wallpaper');
     localStorage.removeItem('nest_wallpaper');
+    localStorage.removeItem('nest_wallpaper_video');
+    return;
+  }
+
+  localStorage.setItem('nest_wallpaper', val);
+  localStorage.setItem('nest_wallpaper_video', isVideo ? '1' : '0');
+
+  if (val.startsWith('anim:')) {
+    root.style.setProperty('--wall-img', 'none');
+    document.body.classList.add('has-wallpaper', 'wall-' + val.replace(':', '-'));
+  } else if (isVideo || /\.(mp4|webm|mov)(\?|$)/i.test(val)) {
+    root.style.setProperty('--wall-img', 'none');
+    document.body.classList.add('has-wallpaper', 'has-video-wall');
+    if (vid) { vid.src = val; vid.play().catch(() => {}); }
   } else {
     const cssVal = val.startsWith('linear-gradient') ? val : `url('${val}')`;
     root.style.setProperty('--wall-img', cssVal);
     document.body.classList.add('has-wallpaper');
-    localStorage.setItem('nest_wallpaper', val);
   }
 }
 
 if (localStorage.getItem('music_theme') === 'light') {
   document.body.classList.add('light');
 }
-const savedWall = localStorage.getItem('nest_wallpaper');
-if (savedWall) applyWallpaper(savedWall);
+window.addEventListener('DOMContentLoaded', () => {
+  const savedWall = localStorage.getItem('nest_wallpaper');
+  const savedVid = localStorage.getItem('nest_wallpaper_video') === '1';
+  if (savedWall) applyWallpaper(savedWall, savedVid);
+});
 
 const SVG = {
   play: '<svg viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>',
@@ -130,7 +150,7 @@ function openImportModal() {
       document.getElementById('importNewName').style.display = sel.value === '__new__' ? 'block' : 'none';
     };
   }
-  document.getElementById('importMsg').textContent = 'Вставь ссылку на открытый плейлист (YouTube, SoundCloud, Яндекс Музыка) или список треков построчно';
+  document.getElementById('importMsg').textContent = 'Вставь ссылку на открытый плейлист (Яндекс Музыка, YouTube, SoundCloud) или список треков построчно';
   document.getElementById('importMsg').style.color = 'rgba(255,255,255,0.6)';
   document.getElementById('importModal').classList.add('open');
 }
@@ -157,40 +177,67 @@ async function submitImport() {
   }
 
   btn.disabled = true;
-  btn.textContent = 'Ищем и переносим треки...';
-  msgEl.textContent = 'Это может занять 5–15 секунд, не закрывай окно...';
-  msgEl.style.color = '#a1a1aa';
+  let totalAdded = 0;
 
   try {
-    const res = await (await fetch('/import_playlist', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({uid, target, url, text})
-    })).json();
-    if (res.db) db = res.db;
+    if (url) {
+      btn.textContent = 'Читаем плейлист по ссылке...';
+      msgEl.textContent = 'Загружаем треки из ссылки...';
+      msgEl.style.color = '#a1a1aa';
+      const res = await (await fetch('/import_playlist', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({uid, target, url, text: ''})
+      })).json();
+      if (res.db) db = res.db;
+      totalAdded += (res.added || 0);
+    }
+
+    if (text) {
+      const lines = text.split('\n').map(s => s.trim()).filter(Boolean);
+      for (let i = 0; i < lines.length; i += 5) {
+        const chunk = lines.slice(i, i + 5).join('\n');
+        btn.textContent = `Перенос: ${Math.min(i + 5, lines.length)} из ${lines.length}...`;
+        msgEl.textContent = `Ищем треки (${Math.min(i + 5, lines.length)} / ${lines.length})...`;
+        msgEl.style.color = '#a1a1aa';
+        const res = await (await fetch('/import_playlist', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({uid, target, url: '', text: chunk})
+        })).json();
+        if (res.db) db = res.db;
+        totalAdded += (res.added || 0);
+      }
+    }
+
     msgEl.style.color = '#4ade80';
-    msgEl.textContent = `Готово! Перенесено треков: ${res.added || 0}`;
+    msgEl.textContent = `Готово! Перенесено треков: ${totalAdded}`;
     document.getElementById('importUrl').value = '';
     document.getElementById('importText').value = '';
     render();
-    setTimeout(closeImportModal, 1200);
+    setTimeout(closeImportModal, 1300);
   } catch (e) {
     msgEl.style.color = '#ff6b6b';
-    msgEl.textContent = 'Ошибка при переносе. Проверь ссылку или список треков.';
+    msgEl.textContent = 'Ошибка при переносе. Проверь интернет или ссылку.';
   } finally {
     btn.disabled = false;
     btn.textContent = 'Перенести треки';
   }
 }
 
-function handleCustomWallFile(input) {
+async function handleCustomWallFile(input) {
   const file = input.files && input.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    applyWallpaper(e.target.result);
-    render();
-  };
-  reader.readAsDataURL(file);
+  const fd = new FormData();
+  fd.append('wall', file);
+  try {
+    const res = await (await fetch('/upload_wallpaper', { method: 'POST', body: fd })).json();
+    if (res.url) {
+      applyWallpaper(res.url, Boolean(res.isVideo));
+      render();
+    }
+  } catch (e) {
+    alert('Не удалось загрузить фон');
+  }
+  input.value = '';
 }
 
 function setTheme(mode) {
@@ -262,13 +309,9 @@ async function doSearch() {
   render();
 }
 
-async function startWave(railEl) {
+async function startWave() {
   waveMode = true;
   waveSeed = 'Подбираем треки по твоим вкусам...';
-  if (railEl) {
-    document.querySelectorAll('.r-btn').forEach(b => b.classList.remove('act'));
-    railEl.classList.add('act');
-  }
   render();
   const res = await (await fetch('/wave?uid=' + encodeURIComponent(uid))).json();
   waveSeed = res.seed || 'Твой поток';
@@ -328,7 +371,11 @@ function render() {
     const curWall = localStorage.getItem('nest_wallpaper') || '';
     const wallCardsHtml = CUSTOM_WALLPAPERS.map(w => {
       const isAct = curWall === w.url;
-      const bgStyle = !w.url ? 'background:#141517' : (w.url.startsWith('linear-gradient') ? `background:${w.url}` : `background-image:url('${w.url}')`);
+      let bgStyle = 'background:#141517';
+      if (w.url === 'anim:aurora') bgStyle = 'background:linear-gradient(-45deg,#090a0f,#1b2838,#111827,#27272a)';
+      else if (w.url === 'anim:pulse') bgStyle = 'background:radial-gradient(circle at 30% 30%,#3f3f46,#090a0c)';
+      else if (w.url.startsWith('linear-gradient')) bgStyle = `background:${w.url}`;
+      else if (w.url) bgStyle = `background-image:url('${w.url}')`;
       return `<div class="wall-card ${isAct ? 'act' : ''}" style="${bgStyle}" onclick="applyWallpaper('${w.url}');render()"><span>${w.name}</span></div>`;
     }).join('');
 
@@ -358,13 +405,13 @@ function render() {
         </div>
       </div>
       <div class="set-card">
-        <div style="font-weight:700;font-size:15px">Фон приложения</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px">Выбери готовый фон или загрузи свою картинку</div>
+        <div style="font-weight:700;font-size:15px">Фон приложения (Фото, GIF или MP4)</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px">Выбери анимированный фон или загрузи свой файл с устройства</div>
         <div class="wall-grid">${wallCardsHtml}</div>
         <div class="theme-btns">
           <label class="t-opt" style="text-align:center">
-            Загрузить свой фон с устройства
-            <input type="file" accept="image/*" style="display:none" onchange="handleCustomWallFile(this)">
+            Загрузить свой фон (Фото / GIF / MP4)
+            <input type="file" accept="image/*,video/mp4,video/webm" style="display:none" onchange="handleCustomWallFile(this)">
           </label>
         </div>
       </div>`;
