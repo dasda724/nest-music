@@ -273,4 +273,9 @@ input[type=range]{flex:1;accent-color:var(--fg);height:3px;cursor:pointer}
 .sp-fill{width:100%;height:100%;background:#fff;border-radius:4px;transform-origin:left;animation:barLoad 1.45s var(--ease) .15s both}
 @keyframes nestReveal{0%{opacity:0;filter:blur(18px);transform:translateY(18px) scale(0.88);letter-spacing:8px}100%{opacity:1;filter:blur(0);transform:translateY(0) scale(1);letter-spacing:-3px}}
 @keyframes subReveal{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:translateY(0)}}
+/* Фикс выравнивания компактного дока и кнопок справа */
+.dock{position:fixed !important;bottom:14px !important;left:50% !important;transform:translateX(-50%) !important;width:min(820px,calc(100% - 96px)) !important;height:68px !important;border-radius:18px !important;padding:0 18px !important;display:flex !important;flex-direction:row !important;align-items:center !important;justify-content:space-between !important}
+.d-right{display:flex !important;flex-direction:row !important;align-items:center !important;justify-content:flex-end !important;gap:8px !important;width:auto !important;flex-shrink:0 !important}
+.d-right input[type=range]{width:64px !important;flex:none !important}
+
 @keyframes barLoad{0%{transform:scaleX(0)}100%{transform:scaleX(1)}}
