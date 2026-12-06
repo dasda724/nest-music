@@ -483,6 +483,7 @@ def stream_track():
 
 @app.route('/import_playlist', methods=['POST'])
 def import_playlist():
+    from concurrent.futures import ThreadPoolExecutor
     data = request.json or {}
     user_db = get_user_db(data.get('uid', 'default'))
     target = (data.get('target') or 'Избранное').strip()
@@ -493,7 +494,7 @@ def import_playlist():
         user_db['playlists'][target] = []
 
     imported_items = []
-    ydl_opts = {'quiet': True, 'no_warnings': True, 'extract_flat': 'in_playlist', 'socket_timeout': 8}
+    ydl_opts = {'quiet': True, 'no_warnings': True, 'extract_flat': 'in_playlist', 'socket_timeout': 6}
 
     if url:
         try:
@@ -505,20 +506,25 @@ def import_playlist():
             pass
 
     if raw_text:
-        lines = [re.sub(r'^\d+[\.\)\-\s]+', '', line).strip() for line in raw_text.splitlines() if line.strip()]
-        for line in lines[:40]:
-            try:
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    info = ydl.extract_info(f"scsearch1:{line}", download=False)
-                    entries = info.get('entries', []) if info else []
-                    if not entries:
-                        info = ydl.extract_info(f"ytmsearch1:{line}", download=False)
+        lines = [re.sub(r'^\d+[\.\)\-\s]+', '', line).strip() for line in raw_text.splitlines() if line.strip()][:35]
+
+        def fetch_one(query_line):
+            for pref in ['scsearch1:', 'ytmsearch1:']:
+                try:
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        info = ydl.extract_info(pref + query_line, download=False)
                         entries = info.get('entries', []) if info else []
-                    parsed = parse_yt_entries(entries[:1])
-                    if parsed:
-                        imported_items.append(parsed[0])
-            except Exception:
-                pass
+                        parsed = parse_yt_entries(entries[:1])
+                        if parsed:
+                            return parsed[0]
+                except Exception:
+                    pass
+            return None
+
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for res in ex.map(fetch_one, lines):
+                if res:
+                    imported_items.append(res)
 
     added = 0
     for item in imported_items:
@@ -544,6 +550,7 @@ def import_playlist():
 
     save_all(all_data)
     return jsonify({'ok': True, 'added': added, 'db': user_db})
+
 
 
 @app.route('/save_external', methods=['POST'])
