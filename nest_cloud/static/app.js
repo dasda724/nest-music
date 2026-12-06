@@ -6,9 +6,34 @@ if (!uid) {
   localStorage.setItem('music_uid', uid);
 }
 
+// Сюда добавляй свои обои (положи файлы в папку static/wallpapers/ и впиши пути ниже)
+const CUSTOM_WALLPAPERS = [
+  { id: 'none', name: 'Без обоев', url: '' },
+  { id: 'smoke', name: 'Дымка', url: 'linear-gradient(135deg, #1f2024 0%, #090a0c 100%)' },
+  { id: 'midnight', name: 'Полночь', url: 'linear-gradient(135deg, #171c26 0%, #090b0f 100%)' }
+  // Пример для твоих картинок:
+  // { id: 'my1', name: 'Фон 1', url: '/static/wallpapers/1.jpg' },
+];
+
+function applyWallpaper(val) {
+  const root = document.documentElement;
+  if (!val) {
+    root.style.setProperty('--wall-img', 'none');
+    document.body.classList.remove('has-wallpaper');
+    localStorage.removeItem('nest_wallpaper');
+  } else {
+    const cssVal = val.startsWith('linear-gradient') ? val : `url('${val}')`;
+    root.style.setProperty('--wall-img', cssVal);
+    document.body.classList.add('has-wallpaper');
+    localStorage.setItem('nest_wallpaper', val);
+  }
+}
+
 if (localStorage.getItem('music_theme') === 'light') {
   document.body.classList.add('light');
 }
+const savedWall = localStorage.getItem('nest_wallpaper');
+if (savedWall) applyWallpaper(savedWall);
 
 const SVG = {
   play: '<svg viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>',
@@ -35,9 +60,17 @@ let lyricLines = [], activeLineIdx = -1;
 const toProxyImg = url => !url ? '' : (url.startsWith('/proxy_img') ? url : `/proxy_img?url=${encodeURIComponent(url)}`);
 const artStyle = item => item && item.cover ? `background-image:url('${toProxyImg(item.cover)}')` : '';
 
+function toggleLyricsPane(forceState) {
+  const pane = document.getElementById('lyricsPane');
+  const btn = document.getElementById('lyricsToggleBtn');
+  if (!pane) return;
+  const open = typeof forceState === 'boolean' ? forceState : !pane.classList.contains('open');
+  pane.classList.toggle('open', open);
+  if (btn) btn.classList.toggle('act', open);
+}
+
 function openAuthModal() { document.getElementById('authModal').classList.add('open'); }
 function skipAuth() { localStorage.setItem('auth_skipped', '1'); document.getElementById('authModal').classList.remove('open'); }
-
 async function submitAuth() {
   const email = document.getElementById('authEmail').value.trim();
   const password = document.getElementById('authPass').value.trim();
@@ -88,6 +121,80 @@ function logoutAccount() {
   openAuthModal();
 }
 
+function openImportModal() {
+  const sel = document.getElementById('importTarget');
+  if (sel) {
+    const pls = Object.keys(db.playlists || {}).filter(p => p !== 'Избранное');
+    sel.innerHTML = '<option value="Избранное">Куда: Избранное (Любимые)</option>' +
+      pls.map(p => `<option value="${p}">В плейлист: ${p}</option>`).join('') +
+      '<option value="__new__">+ Создать новый плейлист...</option>';
+    sel.onchange = () => {
+      document.getElementById('importNewName').style.display = sel.value === '__new__' ? 'block' : 'none';
+    };
+  }
+  document.getElementById('importMsg').textContent = 'Вставь ссылку на открытый плейлист (YouTube, SoundCloud, Яндекс Музыка) или список треков построчно';
+  document.getElementById('importMsg').style.color = 'rgba(255,255,255,0.6)';
+  document.getElementById('importModal').classList.add('open');
+}
+
+function closeImportModal() {
+  document.getElementById('importModal').classList.remove('open');
+}
+
+async function submitImport() {
+  const sel = document.getElementById('importTarget');
+  let target = sel.value;
+  if (target === '__new__') {
+    target = document.getElementById('importNewName').value.trim() || 'Импортированный плейлист';
+  }
+  const url = document.getElementById('importUrl').value.trim();
+  const text = document.getElementById('importText').value.trim();
+  const msgEl = document.getElementById('importMsg');
+  const btn = document.getElementById('importSubmitBtn');
+
+  if (!url && !text) {
+    msgEl.textContent = 'Вставь ссылку или хотя бы одну строчку с названием трека!';
+    msgEl.style.color = '#ff6b6b';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Ищем и переносим треки...';
+  msgEl.textContent = 'Это может занять 5–15 секунд, не закрывай окно...';
+  msgEl.style.color = '#a1a1aa';
+
+  try {
+    const res = await (await fetch('/import_playlist', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({uid, target, url, text})
+    })).json();
+    if (res.db) db = res.db;
+    msgEl.style.color = '#4ade80';
+    msgEl.textContent = `Готово! Перенесено треков: ${res.added || 0}`;
+    document.getElementById('importUrl').value = '';
+    document.getElementById('importText').value = '';
+    render();
+    setTimeout(closeImportModal, 1200);
+  } catch (e) {
+    msgEl.style.color = '#ff6b6b';
+    msgEl.textContent = 'Ошибка при переносе. Проверь ссылку или список треков.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Перенести треки';
+  }
+}
+
+function handleCustomWallFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    applyWallpaper(e.target.result);
+    render();
+  };
+  reader.readAsDataURL(file);
+}
+
 function setTheme(mode) {
   document.body.classList.toggle('light', mode === 'light');
   localStorage.setItem('music_theme', mode);
@@ -128,7 +235,7 @@ async function openRemoteAlbum(alb) {
 }
 
 async function openArtist(artistName) {
-  if (!artistName || artistName === 'Локальный файл') return;
+  if (!artistName || artistName === 'Локальный файл' || artistName === 'Nest') return;
   subView = {type: 'artist', name: artistName, loading: true, cover: '', tracks: []};
   render();
   const data = await (await fetch('/artist?name=' + encodeURIComponent(artistName))).json();
@@ -220,9 +327,16 @@ function render() {
 
   if (tab === 'settings') {
     const isLight = document.body.classList.contains('light');
+    const curWall = localStorage.getItem('nest_wallpaper') || '';
+    const wallCardsHtml = CUSTOM_WALLPAPERS.map(w => {
+      const isAct = curWall === w.url;
+      const bgStyle = !w.url ? 'background:#141517' : (w.url.startsWith('linear-gradient') ? `background:${w.url}` : `background-image:url('${w.url}')`);
+      return `<div class="wall-card ${isAct ? 'act' : ''}" style="${bgStyle}" onclick="applyWallpaper('${w.url}');render()"><span>${w.name}</span></div>`;
+    }).join('');
+
     box.innerHTML = `
       <div class="set-card">
-        <div style="font-weight:700;font-size:15px">Аккаунт nest</div>
+        <div style="font-weight:700;font-size:15px">Аккаунт Nest</div>
         <div style="font-size:12px;color:var(--muted);margin-top:4px">${userEmail ? 'Вы вошли как: <b>' + userEmail + '</b>' : 'Гостевой режим'}</div>
         <div class="theme-btns">
           ${userEmail
@@ -231,11 +345,29 @@ function render() {
         </div>
       </div>
       <div class="set-card">
-        <div style="font-weight:700;font-size:15px">Оформление nest</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px">Выбери чёрный или белый фон</div>
+        <div style="font-weight:700;font-size:15px">Перенос плейлистов и Избранного</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px">Импорт треков с других площадок по ссылке или списком</div>
+        <div class="theme-btns">
+          <button class="t-opt act" onclick="openImportModal()">Перенести музыку в Nest</button>
+        </div>
+      </div>
+      <div class="set-card">
+        <div style="font-weight:700;font-size:15px">Тема оформления</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px">Выбери чёрный или белый стиль интерфейса</div>
         <div class="theme-btns">
           <button class="t-opt ${!isLight ? 'act' : ''}" onclick="setTheme('dark')">Чёрный</button>
           <button class="t-opt ${isLight ? 'act' : ''}" onclick="setTheme('light')">Белый</button>
+        </div>
+      </div>
+      <div class="set-card">
+        <div style="font-weight:700;font-size:15px">Фон приложения</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px">Выбери готовый фон или загрузи свою картинку</div>
+        <div class="wall-grid">${wallCardsHtml}</div>
+        <div class="theme-btns">
+          <label class="t-opt" style="text-align:center">
+            Загрузить свой фон с устройства
+            <input type="file" accept="image/*" style="display:none" onchange="handleCustomWallFile(this)">
+          </label>
         </div>
       </div>`;
     return;
@@ -290,7 +422,6 @@ function render() {
     box.innerHTML = html;
     return;
   }
-
   if (subView) {
     if (subView.type === 'remote_album') {
       let html = '<button class="back-btn" onclick="subView=null;render()">← Назад</button>';
@@ -438,6 +569,7 @@ function render() {
   if (tab === 'playlists') {
     let html = '<div class="cards-grid">' +
       `<div class="m-card" onclick="promptPlaylist()"><div class="m-art dl-box">${SVG.plus}</div><div class="m-name">Новый плейлист</div><div class="m-sub">Создать</div></div>` +
+      `<div class="m-card" onclick="openImportModal()"><div class="m-art dl-box">${SVG.dl}</div><div class="m-name">Перенести</div><div class="m-sub">С других площадок</div></div>` +
       `<div class="m-card" onclick="openSpecial('Избранное')"><div class="m-art fav-box">${SVG.heart}</div><div class="m-name">Любимые</div><div class="m-sub">${favs.length} треков</div></div>`;
     pls.forEach(p => {
       const firstTrack = db.tracks.find(t => t.id === db.playlists[p][0]);
@@ -600,7 +732,7 @@ async function playSaved(id) {
 function updatePlayerUI() {
   if (!curTrack) return;
   const title = curTrack.title || curTrack.name;
-  const sub = curTrack.artist || 'nest';
+  const sub = curTrack.artist || 'Nest';
   ['dTitle', 'fsTitle'].forEach(k => document.getElementById(k).textContent = title);
   ['dSub', 'fsSub'].forEach(k => document.getElementById(k).textContent = sub);
 
@@ -800,5 +932,3 @@ async function loadUserDB() {
     setTimeout(openAuthModal, 1650);
   }
 })();
-
-
