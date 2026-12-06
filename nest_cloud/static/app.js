@@ -26,6 +26,7 @@ const SVG = {
 
 const audio = document.getElementById('audio');
 let hlsPlayer = null;
+let lyricsLoadedForTrack = false;
 let tab = 'all', subView = null, db = {tracks: [], playlists: {'Избранное': []}, stats: {artists: {}, tracks: {}}}, curTrack = null;
 let searchData = {tracks: [], artists: [], albums: []};
 let waveMode = false, waveQueue = [], waveSeed = '';
@@ -76,6 +77,7 @@ async function verifyCode() {
   document.getElementById('authModal').classList.remove('open');
   await loadUserDB();
 }
+
 function logoutAccount() {
   userEmail = '';
   uid = 'guest_' + Math.random().toString(36).slice(2);
@@ -521,16 +523,39 @@ function logPlayStat(track) {
   }).catch(() => {});
 }
 
-function startAudioStream(url) {
+function resetLyricsBox(msg = 'Загружаем текст...') {
+  lyricLines = [];
+  activeLineIdx = -1;
+  ['lyricsBox', 'fsLyrics'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = `<div class="l-line">${msg}</div>`;
+  });
+}
+
+function startAudioStream(url, lyricsQuery) {
   if (hlsPlayer) { hlsPlayer.destroy(); hlsPlayer = null; }
+  lyricsLoadedForTrack = false;
+
+  const triggerLyricsOnce = () => {
+    if (lyricsLoadedForTrack || !lyricsQuery) return;
+    if (isFinite(audio.duration) && audio.duration > 0) {
+      lyricsLoadedForTrack = true;
+      loadLyrics(lyricsQuery);
+    }
+  };
+
+  audio.onloadedmetadata = triggerLyricsOnce;
+  audio.ondurationchange = triggerLyricsOnce;
 
   if (window.Hls && Hls.isSupported() && url.includes('.m3u8')) {
     hlsPlayer = new Hls();
     hlsPlayer.loadSource(url);
     hlsPlayer.attachMedia(audio);
     hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => audio.play().catch(() => {}));
+    hlsPlayer.on(Hls.Events.LEVEL_LOADED, () => triggerLyricsOnce());
   } else {
     audio.src = url;
+    audio.load();
     audio.play().catch(() => {});
   }
 }
@@ -548,10 +573,10 @@ async function playSearchItem(item, keepWave = false) {
   };
   updatePlayerUI();
   logPlayStat(curTrack);
-  loadLyrics(item.searchQuery);
+  resetLyricsBox('Загружаем поток и текст...');
 
   const res = await (await fetch('/stream?q=' + encodeURIComponent(item.searchQuery))).json();
-  if (res.audioUrl) startAudioStream(res.audioUrl);
+  if (res.audioUrl) startAudioStream(res.audioUrl, item.searchQuery);
 }
 
 async function playSaved(id) {
@@ -562,15 +587,16 @@ async function playSaved(id) {
   updatePlayerUI();
   logPlayStat(t);
   const q = t.searchQuery || t.name;
-  loadLyrics(q);
+  resetLyricsBox('Загружаем поток и текст...');
 
   if (t.url) {
-    startAudioStream(t.url);
+    startAudioStream(t.url, q);
     return;
   }
   const res = await (await fetch('/stream?q=' + encodeURIComponent(q))).json();
-  if (res.audioUrl) startAudioStream(res.audioUrl);
+  if (res.audioUrl) startAudioStream(res.audioUrl, q);
 }
+
 function updatePlayerUI() {
   if (!curTrack) return;
   const title = curTrack.title || curTrack.name;
@@ -587,7 +613,6 @@ function updatePlayerUI() {
   document.getElementById('fsBlurBg').style.backgroundImage = proxied ? `url('${proxied}')` : 'linear-gradient(135deg,#1c1d21,#08080a)';
   render();
 }
-
 async function loadLyrics(title) {
   const boxes = ['lyricsBox', 'fsLyrics'].map(id => document.getElementById(id));
   lyricLines = [];
@@ -775,3 +800,5 @@ async function loadUserDB() {
     setTimeout(openAuthModal, 1650);
   }
 })();
+
+
