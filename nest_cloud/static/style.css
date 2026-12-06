@@ -169,3 +169,9 @@ input[type=range]{flex:1;accent-color:var(--fg);height:3px;cursor:pointer}
 @keyframes nestReveal{0%{opacity:0;filter:blur(18px);transform:translateY(18px) scale(0.88);letter-spacing:8px}100%{opacity:1;filter:blur(0);transform:translateY(0) scale(1);letter-spacing:-3px}}
 @keyframes subReveal{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:translateY(0)}}
 @keyframes barLoad{0%{transform:scaleX(0)}100%{transform:scaleX(1)}}
+.dock{position:fixed !important;bottom:14px !important;left:50% !important;transform:translateX(-50%) !important;width:min(780px,calc(100% - 110px)) !important;height:66px !important;border-radius:18px !important;padding:0 18px !important;display:flex !important;flex-direction:row !important;align-items:center !important;justify-content:space-between !important;gap:14px !important;z-index:20 !important}
+.d-left{width:210px !important;flex-shrink:0 !important}
+.d-center{flex:1 !important;max-width:340px !important}
+.d-right{display:flex !important;flex-direction:row !important;align-items:center !important;justify-content:flex-end !important;gap:8px !important;width:auto !important;flex-shrink:0 !important}
+.d-right input[type=range]{width:62px !important;flex:none !important}
+.app-shell:has(.fs-overlay.open) .dock{display:none !important}
