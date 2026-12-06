@@ -6,13 +6,11 @@ if (!uid) {
   localStorage.setItem('music_uid', uid);
 }
 
-// Сюда добавляй свои обои (положи файлы в папку static/wallpapers/ и впиши пути ниже)
+// Сюда добавляй свои обои (положи файлы в static/wallpapers/ и впиши пути ниже)
 const CUSTOM_WALLPAPERS = [
   { id: 'none', name: 'Без обоев', url: '' },
   { id: 'smoke', name: 'Дымка', url: 'linear-gradient(135deg, #1f2024 0%, #090a0c 100%)' },
   { id: 'midnight', name: 'Полночь', url: 'linear-gradient(135deg, #171c26 0%, #090b0f 100%)' }
-  // Пример для твоих картинок:
-  // { id: 'my1', name: 'Фон 1', url: '/static/wallpapers/1.jpg' },
 ];
 
 function applyWallpaper(val) {
@@ -388,9 +386,8 @@ function render() {
     }
     if (searchData.albums && searchData.albums.length) {
       html += '<div class="sec-label">Альбомы</div><div class="artists-strip">';
-      searchData.albums.forEach(al => {
-        const alJson = JSON.stringify(al).replace(/'/g, "&#39;");
-        html += `<div class="ar-chip" onclick='openRemoteAlbum(${alJson})'>
+      searchData.albums.forEach((al, aIdx) => {
+        html += `<div class="ar-chip" onclick="openRemoteAlbumIdx(${aIdx})">
           <div class="ar-pic" style="border-radius:12px;${artStyle(al)}">${al.cover ? '' : SVG.note}</div>
           <div class="ar-name">${al.title}</div>
         </div>`;
@@ -399,7 +396,7 @@ function render() {
     }
     html += '<div class="sec-label">Треки</div>';
     if (!searchData.tracks || !searchData.tracks.length) html += '<p style="color:var(--muted)">Ничего не найдено</p>';
-        (searchData.tracks || []).forEach((s, idx) => {
+    (searchData.tracks || []).forEach((s, idx) => {
       const saved = db.tracks.find(t => t.searchQuery === s.searchQuery || t.name === s.searchQuery);
       const isLiked = saved && favs.includes(saved.id);
       const isPlaying = curTrack && curTrack.searchQuery === s.searchQuery;
@@ -418,7 +415,6 @@ function render() {
           </div>
         </div>`;
     });
-
     box.innerHTML = html;
     return;
   }
@@ -431,19 +427,18 @@ function render() {
       </div>`;
       if (subView.loading) html += '<p style="color:var(--muted)">Загружаем треклист альбома...</p>';
       else {
-        subView.tracks.forEach(s => {
+        subView.tracks.forEach((s, idx) => {
           const saved = db.tracks.find(t => t.searchQuery === s.searchQuery);
           const isLiked = saved && favs.includes(saved.id);
-          const itemJson = JSON.stringify(s).replace(/'/g, "&#39;");
           html += `
             <div class="t-row ${curTrack && curTrack.searchQuery === s.searchQuery ? 'play' : ''}">
-              <div class="t-left" onclick='playSearchItem(${itemJson})'>
+              <div class="t-left" onclick="playSubIdx(${idx})">
                 <div class="t-thumb" style="${artStyle(s)}">${s.cover ? '' : SVG.play}</div>
                 <div class="t-meta"><div class="t-name">${s.title}</div><div class="t-artist">${s.artist}</div></div>
               </div>
               <div class="t-acts">
-                <button class="icon-btn ${isLiked ? 'liked' : ''}" onclick='likeSearchItem(${itemJson})'>${SVG.heart}</button>
-                <button class="pill-btn" onclick='saveSearchItem(${itemJson}, this)'>${saved ? '✓' : '+ К себе'}</button>
+                <button class="icon-btn ${isLiked ? 'liked' : ''}" onclick="likeSubIdx(${idx})">${SVG.heart}</button>
+                <button class="pill-btn" onclick="saveSubIdx(${idx}, this)">${saved ? '✓' : '+ К себе'}</button>
               </div>
             </div>`;
         });
@@ -460,19 +455,18 @@ function render() {
       </div>`;
       if (subView.loading) html += '<p style="color:var(--muted)">Собираем треки исполнителя...</p>';
       else {
-        subView.tracks.forEach(s => {
+        subView.tracks.forEach((s, idx) => {
           const saved = db.tracks.find(t => t.searchQuery === s.searchQuery);
           const isLiked = saved && favs.includes(saved.id);
-          const itemJson = JSON.stringify(s).replace(/'/g, "&#39;");
           html += `
             <div class="t-row ${curTrack && curTrack.searchQuery === s.searchQuery ? 'play' : ''}">
-              <div class="t-left" onclick='playSearchItem(${itemJson})'>
+              <div class="t-left" onclick="playSubIdx(${idx})">
                 <div class="t-thumb" style="${artStyle(s)}">${s.cover ? '' : SVG.play}</div>
                 <div class="t-meta"><div class="t-name">${s.title}</div><div class="t-artist">${s.artist}</div></div>
               </div>
               <div class="t-acts">
-                <button class="icon-btn ${isLiked ? 'liked' : ''}" onclick='likeSearchItem(${itemJson})'>${SVG.heart}</button>
-                <button class="pill-btn" onclick='saveSearchItem(${itemJson}, this)'>${saved ? '✓' : '+ К себе'}</button>
+                <button class="icon-btn ${isLiked ? 'liked' : ''}" onclick="likeSubIdx(${idx})">${SVG.heart}</button>
+                <button class="pill-btn" onclick="saveSubIdx(${idx}, this)">${saved ? '✓' : '+ К себе'}</button>
               </div>
             </div>`;
         });
@@ -854,19 +848,7 @@ async function likeSearchItem(item) {
   if (res.track && curTrack && curTrack.searchQuery === item.searchQuery) curTrack = res.track;
   render();
 }
-async function likeSearchItem(item) {
-  const existing = db.tracks.find(t => t.searchQuery === item.searchQuery || t.name === item.searchQuery);
-  if (existing) { await togPl('Избранное', existing.id); return; }
-  const res = await (await fetch('/save_external', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({uid, ...item, like: true})
-  })).json();
-  if (res.db) db = res.db;
-  if (res.track && curTrack && curTrack.searchQuery === item.searchQuery) curTrack = res.track;
-  render();
-}
 
-// --- ВСТАВЛЯЕМ СЮДА ---
 function playSearchIdx(idx) {
   const item = (searchData.tracks || [])[idx];
   if (item) playSearchItem(item);
@@ -879,9 +861,22 @@ function saveSearchIdx(idx, btn) {
   const item = (searchData.tracks || [])[idx];
   if (item) saveSearchItem(item, btn);
 }
-// ----------------------
-
-async function favCurrent() {
+function openRemoteAlbumIdx(idx) {
+  const alb = (searchData.albums || [])[idx];
+  if (alb) openRemoteAlbum(alb);
+}
+function playSubIdx(idx) {
+  const item = (subView && subView.tracks || [])[idx];
+  if (item) playSearchItem(item);
+}
+function likeSubIdx(idx) {
+  const item = (subView && subView.tracks || [])[idx];
+  if (item) likeSearchItem(item);
+}
+function saveSubIdx(idx, btn) {
+  const item = (subView && subView.tracks || [])[idx];
+  if (item) saveSearchItem(item, btn);
+}
 
 async function favCurrent() {
   if (!curTrack) return;
