@@ -10,16 +10,18 @@ from urllib.parse import quote
 from werkzeug.security import generate_password_hash, check_password_hash
 import yt_dlp
 import syncedlyrics
-from flask import Flask, render_template, request, jsonify, Response, stream_with_context, redirect
+from flask import Flask, render_template, request, jsonify, Response
 
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = os.path.join('static', 'uploads')
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+os.makedirs(os.path.join('static', 'wallpapers'), exist_ok=True)
 
-SMTP_HOST = 'smtp.yandex.ru'
-SMTP_PORT = 465
-SMTP_USER = ''
-SMTP_PASS = ''
+# Настройки почты (задаются в Environment Variables на Render: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS)
+SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.yandex.ru')
+SMTP_PORT = int(os.environ.get('SMTP_PORT', 465))
+SMTP_USER = os.environ.get('SMTP_USER', '').strip()
+SMTP_PASS = os.environ.get('SMTP_PASS', '').strip()
 
 DB_FILE = 'library.json'
 CACHE_FILE = 'stream_cache.json'
@@ -33,12 +35,14 @@ if os.path.exists(CACHE_FILE):
     except Exception:
         STREAM_CACHE = {}
 
+
 def save_stream_cache():
     try:
         with open(CACHE_FILE, 'w', encoding='utf-8') as f:
             json.dump(STREAM_CACHE, f)
     except Exception:
         pass
+
 
 def load_all():
     if os.path.exists(DB_FILE):
@@ -52,11 +56,14 @@ def load_all():
             pass
     return {'users': {}, 'accounts': {}}
 
+
 def save_all(data):
     with open(DB_FILE, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
+
 all_data = load_all()
+
 
 def get_user_db(uid):
     if not uid:
@@ -69,22 +76,33 @@ def get_user_db(uid):
     udb.setdefault('stats', {'artists': {}, 'tracks': {}})
     return udb
 
+
 def send_email_code(to_email, code):
     print(f"[NEST AUTH] Код для {to_email}: {code}")
     if not SMTP_USER or not SMTP_PASS:
         return False
     try:
         msg = EmailMessage()
-        msg['Subject'] = f'nest — код подтверждения: {code}'
-        msg['From'] = SMTP_USER
+        msg['Subject'] = f'Nest — код подтверждения: {code}'
+        msg['From'] = f'Nest Music <{SMTP_USER}>'
         msg['To'] = to_email
-        msg.set_content(f'Код подтверждения для входа в nest: {code}')
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=8) as smtp:
+        msg.set_content(f'Твой код подтверждения для входа в Nest: {code}\nКод действителен 10 минут.')
+        msg.add_alternative(f"""
+        <div style="font-family:Inter,Arial,sans-serif;background:#0b0c0a;color:#fff;padding:28px;border-radius:16px;max-width:420px">
+          <div style="font-size:24px;font-weight:800;letter-spacing:-0.5px;margin-bottom:8px">Nest</div>
+          <div style="color:#a1a1aa;font-size:14px;margin-bottom:20px">Твой код подтверждения регистрации:</div>
+          <div style="font-size:32px;font-weight:800;letter-spacing:6px;background:#18191b;padding:14px 20px;border-radius:12px;text-align:center">{code}</div>
+          <div style="color:#71717a;font-size:12px;margin-top:18px">Если ты не запрашивал код, просто проигнорируй это письмо.</div>
+        </div>
+        """, subtype='html')
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=10) as smtp:
             smtp.login(SMTP_USER, SMTP_PASS)
             smtp.send_message(msg)
         return True
-    except Exception:
+    except Exception as e:
+        print(f"[NEST SMTP ERROR] {e}")
         return False
+
 
 @app.route('/auth/send_code', methods=['POST'])
 def auth_send_code():
@@ -101,8 +119,12 @@ def auth_send_code():
     code = str(random.randint(100000, 999999))
     PENDING_CODES[email] = {'code': code, 'password': generate_password_hash(password), 'ts': time.time()}
     sent = send_email_code(email, code)
-    msg = 'Код отправлен на почту!' if sent else f'Тестовый код (SMTP не настроен): {code}'
+    if sent:
+        msg = f'Код отправлен на {email}! Проверь входящие или Спам.'
+    else:
+        msg = f'SMTP не настроен на сервере. Временный код: {code}'
     return jsonify({'ok': True, 'needCode': True, 'message': msg})
+
 
 @app.route('/auth/verify', methods=['POST'])
 def auth_verify():
@@ -117,6 +139,8 @@ def auth_verify():
     get_user_db(email)
     save_all(all_data)
     return jsonify({'ok': True, 'uid': email, 'email': email})
+
+
 @app.route('/proxy_img')
 def proxy_img():
     img_url = request.args.get('url', '')
@@ -128,13 +152,12 @@ def proxy_img():
             return Response(resp.read(), content_type=resp.headers.get('Content-Type', 'image/jpeg'))
     except Exception:
         return "", 404
-
 def resolve_audio_url(search_query):
     cached = STREAM_CACHE.get(search_query)
     if cached and time.time() - cached.get('ts', 0) < 3600:
         return cached
 
-    # 1. SoundCloud (поддерживает и прямой MP3, и HLS .m3u8 через hls.js)
+    # 1. SoundCloud (прямой MP3 или HLS .m3u8)
     ydl_opts = {
         'quiet': True,
         'no_warnings': True,
@@ -154,15 +177,15 @@ def resolve_audio_url(search_query):
     except Exception:
         pass
 
-    # 2. Резерв: Audius Open API (полные треки без блокировок)
+    # 2. Резерв: Audius Open API
     try:
-        s_url = f"https://audius.co{quote(search_query)}&app_name=nest"
+        s_url = f"https://audius.co{quote(search_query)}&app_name=Nest"
         req = urllib.request.Request(s_url, headers={'User-Agent': 'Mozilla/5.0'})
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read().decode('utf-8'))
             for item in data.get('data', []):
                 if item.get('id'):
-                    obj = {'url': f"https://audius.co{item['id']}/stream?app_name=nest", 'ts': time.time()}
+                    obj = {'url': f"https://audius.co{item['id']}/stream?app_name=Nest", 'ts': time.time()}
                     STREAM_CACHE[search_query] = obj
                     save_stream_cache()
                     return obj
@@ -170,6 +193,7 @@ def resolve_audio_url(search_query):
         pass
 
     return None
+
 
 def parse_yt_entries(entries, default_artist=''):
     items = []
@@ -197,13 +221,16 @@ def parse_yt_entries(entries, default_artist=''):
         items.append({'title': title, 'artist': artist, 'album': entry.get('album') or 'Сингл', 'cover': cover, 'searchQuery': full_q})
     return items
 
+
 @app.route('/')
 def index():
     return render_template('index.html')
 
+
 @app.route('/db')
 def get_db():
     return jsonify(get_user_db(request.args.get('uid', 'default')))
+
 
 @app.route('/track_play', methods=['POST'])
 def record_play():
@@ -211,12 +238,13 @@ def record_play():
     udb = get_user_db(data.get('uid', 'default'))
     artist = (data.get('artist') or '').strip()
     sq = (data.get('searchQuery') or '').strip()
-    if artist and artist not in ('Исполнитель', 'Локальный файл'):
+    if artist and artist not in ('Исполнитель', 'Локальный файл', 'Nest'):
         udb['stats']['artists'][artist] = udb['stats']['artists'].get(artist, 0) + 1
     if sq:
         udb['stats']['tracks'][sq] = udb['stats']['tracks'].get(sq, 0) + 1
     save_all(all_data)
     return jsonify({'ok': True})
+
 
 @app.route('/search')
 def search_tracks():
@@ -264,6 +292,7 @@ def search_tracks():
 
     return jsonify({'tracks': tracks, 'artists': artists[:6], 'albums': albums[:6]})
 
+
 @app.route('/album_tracks')
 def get_album_tracks():
     url = request.args.get('url', '').strip()
@@ -277,6 +306,8 @@ def get_album_tracks():
             return jsonify(parse_yt_entries(info.get('entries', []), default_artist=artist))
     except Exception:
         return jsonify([])
+
+
 @app.route('/artist')
 def get_artist():
     name = request.args.get('name', '').strip()
@@ -312,7 +343,6 @@ def get_artist():
 
     artist_cover = next((t['cover'] for t in tracks if t.get('cover')), '')
     return jsonify({'name': name, 'cover': artist_cover, 'tracks': tracks})
-
 @app.route('/wave')
 def get_wave():
     uid = request.args.get('uid', 'default')
@@ -321,15 +351,15 @@ def get_wave():
     liked = [t for t in udb.get('tracks', []) if t['id'] in favs]
     top_artists = sorted(udb.get('stats', {}).get('artists', {}).items(), key=lambda x: x[1], reverse=True)
 
-    candidates = [a[0] for a in top_artists[:5]] + [t.get('artist') for t in liked if t.get('artist')]
-    candidates = list({c for c in candidates if c and c not in ('Исполнитель', 'Локальный файл')})
+    candidates = [a[0] for a in top_artists[:6]] + [t.get('artist') for t in liked if t.get('artist')] + [t.get('artist') for t in udb.get('tracks', [])[:10] if t.get('artist')]
+    candidates = list({c.strip() for c in candidates if c and c.strip() not in ('Исполнитель', 'Локальный файл', 'Nest')})
 
     if candidates:
         seed = random.choice(candidates)
-        queries = [seed, f"{seed} feat"]
+        queries = [seed, f"{seed} feat", f"{seed} type"]
     else:
-        seed = 'Треки дня'
-        queries = ['русский рэп новинки 2026', 'pop hits 2026']
+        seed = 'Поток Nest'
+        queries = ['популярные треки 2026', 'русский хип хоп 2026', 'top hits 2026']
 
     tracks = []
     seen = {t.get('title', '').lower() for t in udb.get('tracks', [])}
@@ -344,24 +374,34 @@ def get_wave():
                         if not entry:
                             continue
                         dur = entry.get('duration') or 180
-                        if dur < 45 or dur > 390:
+                        if dur < 40 or dur > 420:
                             continue
                         raw_t = entry.get('title', '')
-                        if any(bad in raw_t.lower() for bad in ['mix', 'сет', 'подкаст', 'album', 'hour', 'slowed', 'reverb', 'remix']):
+                        if any(bad in raw_t.lower() for bad in ['full album', 'подкаст', '1 hour', '10 hours', 'slowed', 'reverb']):
                             continue
                         parsed = parse_yt_entries([entry], default_artist=seed)
                         if parsed and parsed[0]['title'].lower() not in seen:
                             seen.add(parsed[0]['title'].lower())
                             tracks.append(parsed[0])
-                if len(tracks) >= 10:
+                if len(tracks) >= 12:
                     break
             except Exception:
                 pass
-        if len(tracks) >= 10:
+        if len(tracks) >= 12:
             break
+
+    if not tracks:
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info("scsearch15:top hits", download=False)
+                tracks = parse_yt_entries(info.get('entries', []), default_artist='Nest')
+        except Exception:
+            pass
 
     random.shuffle(tracks)
     return jsonify({'seed': seed, 'tracks': tracks[:15]})
+
+
 @app.route('/lyrics')
 def get_lyrics():
     title = request.args.get('title', '').strip()
@@ -378,7 +418,7 @@ def get_lyrics():
     if artist and dur > 10:
         try:
             url = f"https://lrclib.net{quote(artist)}&track_name={quote(track)}&duration={int(round(dur))}"
-            req = urllib.request.Request(url, headers={'User-Agent': 'nest-player/1.0'})
+            req = urllib.request.Request(url, headers={'User-Agent': 'Nest-Player/1.0'})
             with urllib.request.urlopen(req, timeout=4) as resp:
                 data = json.loads(resp.read().decode('utf-8'))
                 if data.get('syncedLyrics'):
@@ -389,13 +429,13 @@ def get_lyrics():
     if not lrc:
         try:
             q_url = f"https://lrclib.net{quote(track)}&artist_name={quote(artist)}" if artist else f"https://lrclib.net{quote(clean)}"
-            req = urllib.request.Request(q_url, headers={'User-Agent': 'nest-player/1.0'})
+            req = urllib.request.Request(q_url, headers={'User-Agent': 'Nest-Player/1.0'})
             with urllib.request.urlopen(req, timeout=4) as resp:
                 items = json.loads(resp.read().decode('utf-8'))
                 for item in items:
                     if item.get('syncedLyrics'):
                         item_dur = float(item.get('duration') or 0)
-                        if dur > 10 and item_dur > 10 and abs(item_dur - dur) > 4:
+                        if dur > 10 and item_dur > 10 and abs(item_dur - dur) > 5:
                             continue
                         lrc = item['syncedLyrics']
                         break
@@ -430,7 +470,6 @@ def get_lyrics():
             return jsonify({'lines': parsed[:180]})
 
     return jsonify({'lines': []})
-
 @app.route('/stream')
 def stream_track():
     q = request.args.get('q', '').strip()
@@ -440,6 +479,72 @@ def stream_track():
     if not stream_obj:
         return jsonify({'error': 'Не найдено'}), 404
     return jsonify({'audioUrl': stream_obj['url']})
+
+
+@app.route('/import_playlist', methods=['POST'])
+def import_playlist():
+    data = request.json or {}
+    user_db = get_user_db(data.get('uid', 'default'))
+    target = (data.get('target') or 'Избранное').strip()
+    url = (data.get('url') or '').strip()
+    raw_text = (data.get('text') or '').strip()
+
+    if target != 'Избранное' and target not in user_db['playlists']:
+        user_db['playlists'][target] = []
+
+    imported_items = []
+    ydl_opts = {'quiet': True, 'no_warnings': True, 'extract_flat': 'in_playlist', 'socket_timeout': 8}
+
+    if url:
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+                entries = info.get('entries', []) if info else []
+                imported_items.extend(parse_yt_entries(entries[:50]))
+        except Exception:
+            pass
+
+    if raw_text:
+        lines = [re.sub(r'^\d+[\.\)\-\s]+', '', line).strip() for line in raw_text.splitlines() if line.strip()]
+        for line in lines[:40]:
+            try:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(f"scsearch1:{line}", download=False)
+                    entries = info.get('entries', []) if info else []
+                    if not entries:
+                        info = ydl.extract_info(f"ytmsearch1:{line}", download=False)
+                        entries = info.get('entries', []) if info else []
+                    parsed = parse_yt_entries(entries[:1])
+                    if parsed:
+                        imported_items.append(parsed[0])
+            except Exception:
+                pass
+
+    added = 0
+    for item in imported_items:
+        sq = item.get('searchQuery') or item.get('title')
+        existing = next((t for t in user_db['tracks'] if t.get('searchQuery') == sq or t.get('name') == sq), None)
+        if existing:
+            tid = existing['id']
+        else:
+            tid = f"{int(time.time() * 1000)}_{random.randint(100, 999)}"
+            track_obj = {
+                'id': tid,
+                'name': sq,
+                'title': item.get('title', 'Трек'),
+                'artist': item.get('artist', 'Исполнитель'),
+                'album': item.get('album', 'Импорт'),
+                'searchQuery': sq,
+                'cover': item.get('cover', '')
+            }
+            user_db['tracks'].insert(0, track_obj)
+        if tid not in user_db['playlists'][target]:
+            user_db['playlists'][target].insert(0, tid)
+            added += 1
+
+    save_all(all_data)
+    return jsonify({'ok': True, 'added': added, 'db': user_db})
+
 
 @app.route('/save_external', methods=['POST'])
 def save_external():
@@ -457,6 +562,7 @@ def save_external():
         user_db['playlists']['Избранное'].insert(0, track_id)
     save_all(all_data)
     return jsonify({'track': track_obj, 'db': user_db})
+
 
 @app.route('/upload', methods=['POST'])
 def upload():
@@ -476,6 +582,7 @@ def upload():
     save_all(all_data)
     return jsonify({'track': track_obj, 'db': user_db})
 
+
 @app.route('/delete_track', methods=['POST'])
 def delete_track():
     data = request.json
@@ -488,6 +595,7 @@ def delete_track():
     save_all(all_data)
     return jsonify(user_db)
 
+
 @app.route('/playlist/create', methods=['POST'])
 def create_playlist():
     data = request.json
@@ -498,6 +606,7 @@ def create_playlist():
         save_all(all_data)
     return jsonify(user_db)
 
+
 @app.route('/playlist/delete', methods=['POST'])
 def delete_playlist():
     data = request.json
@@ -507,6 +616,7 @@ def delete_playlist():
         del user_db['playlists'][name]
         save_all(all_data)
     return jsonify(user_db)
+
 
 @app.route('/playlist/toggle', methods=['POST'])
 def toggle_playlist_track():
@@ -521,3 +631,7 @@ def toggle_playlist_track():
         save_all(all_data)
     return jsonify(user_db)
 
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port)
