@@ -762,13 +762,13 @@ async function loadLyrics(title) {
 function jumpToLine(idx) {
   const line = lyricLines[idx];
   if (!line || !audio.duration) return;
-  audio.currentTime = line.time >= 0 ? Math.max(0, line.time - 0.3) : (idx / lyricLines.length) * audio.duration;
+  audio.currentTime = line.time >= 0 ? Math.max(0, line.time - 1.4) : (idx / lyricLines.length) * audio.duration;
 }
 
 function syncKaraoke(curSec, durSec) {
   if (!lyricLines.length) return;
   let idx = -1;
-  const adjustedSec = curSec + 0.3;
+  const adjustedSec = curSec + 1.4;
 
   if (lyricLines[0].time >= 0) {
     for (let i = 0; i < lyricLines.length; i++) {
