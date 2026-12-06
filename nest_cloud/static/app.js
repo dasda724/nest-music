@@ -25,8 +25,9 @@ const SVG = {
 };
 
 const audio = document.getElementById('audio');
+let hlsPlayer = null;
 let tab = 'all', subView = null, db = {tracks: [], playlists: {'Избранное': []}, stats: {artists: {}, tracks: {}}}, curTrack = null;
-let searchData = {tracks: [], artists: []};
+let searchData = {tracks: [], artists: [], albums: []};
 let waveMode = false, waveQueue = [], waveSeed = '';
 let lyricLines = [], activeLineIdx = -1;
 
@@ -115,6 +116,15 @@ function openAlbum(albumName) {
   render();
 }
 
+async function openRemoteAlbum(alb) {
+  subView = {type: 'remote_album', name: alb.title, artist: alb.artist, cover: alb.cover, loading: true, tracks: []};
+  render();
+  const tracks = await (await fetch(`/album_tracks?url=${encodeURIComponent(alb.url)}&artist=${encodeURIComponent(alb.artist)}`)).json();
+  subView.tracks = tracks.map(t => ({...t, album: alb.title}));
+  subView.loading = false;
+  render();
+}
+
 async function openArtist(artistName) {
   if (!artistName || artistName === 'Локальный файл') return;
   subView = {type: 'artist', name: artistName, loading: true, cover: '', tracks: []};
@@ -140,7 +150,7 @@ async function doSearch() {
   tab = 'search';
   subView = null;
   document.querySelectorAll('.t-tab, .r-btn').forEach(b => b.classList.remove('act'));
-  document.getElementById('content').innerHTML = '<div style="color:var(--muted)">Ищем треки и артистов...</div>';
+  document.getElementById('content').innerHTML = '<div style="color:var(--muted)">Ищем треки, альбомы и артистов...</div>';
   searchData = await (await fetch('/search?q=' + encodeURIComponent(q))).json();
   render();
 }
@@ -156,9 +166,7 @@ async function startWave(railEl) {
   const res = await (await fetch('/wave?uid=' + encodeURIComponent(uid))).json();
   waveSeed = res.seed || 'Твой поток';
   waveQueue = res.tracks || [];
-  if (waveQueue.length) {
-    playSearchItem(waveQueue.shift(), true);
-  }
+  if (waveQueue.length) playSearchItem(waveQueue.shift(), true);
   render();
 }
 
@@ -168,9 +176,7 @@ async function nextWaveTrack() {
     waveSeed = res.seed || waveSeed;
     waveQueue = res.tracks || [];
   }
-  if (waveQueue.length) {
-    playSearchItem(waveQueue.shift(), true);
-  }
+  if (waveQueue.length) playSearchItem(waveQueue.shift(), true);
 }
 
 async function openSmartMix(type, seedName) {
@@ -246,6 +252,17 @@ function render() {
       });
       html += '</div>';
     }
+    if (searchData.albums && searchData.albums.length) {
+      html += '<div class="sec-label">Альбомы</div><div class="artists-strip">';
+      searchData.albums.forEach(al => {
+        const alJson = JSON.stringify(al).replace(/'/g, "&#39;");
+        html += `<div class="ar-chip" onclick='openRemoteAlbum(${alJson})'>
+          <div class="ar-pic" style="border-radius:12px;${artStyle(al)}">${al.cover ? '' : SVG.note}</div>
+          <div class="ar-name">${al.title}</div>
+        </div>`;
+      });
+      html += '</div>';
+    }
     html += '<div class="sec-label">Треки</div>';
     if (!searchData.tracks || !searchData.tracks.length) html += '<p style="color:var(--muted)">Ничего не найдено</p>';
     (searchData.tracks || []).forEach(s => {
@@ -273,6 +290,35 @@ function render() {
   }
 
   if (subView) {
+    if (subView.type === 'remote_album') {
+      let html = '<button class="back-btn" onclick="subView=null;render()">← Назад</button>';
+      html += `<div class="hero">
+        <div class="hero-art" style="${artStyle(subView)}">${subView.cover ? '' : SVG.note}</div>
+        <div><div class="hero-title">${subView.name}</div><div class="hero-sub">${subView.artist} · Альбом (${subView.tracks.length} треков)</div></div>
+      </div>`;
+      if (subView.loading) html += '<p style="color:var(--muted)">Загружаем треклист альбома...</p>';
+      else {
+        subView.tracks.forEach(s => {
+          const saved = db.tracks.find(t => t.searchQuery === s.searchQuery);
+          const isLiked = saved && favs.includes(saved.id);
+          const itemJson = JSON.stringify(s).replace(/'/g, "&#39;");
+          html += `
+            <div class="t-row ${curTrack && curTrack.searchQuery === s.searchQuery ? 'play' : ''}">
+              <div class="t-left" onclick='playSearchItem(${itemJson})'>
+                <div class="t-thumb" style="${artStyle(s)}">${s.cover ? '' : SVG.play}</div>
+                <div class="t-meta"><div class="t-name">${s.title}</div><div class="t-artist">${s.artist}</div></div>
+              </div>
+              <div class="t-acts">
+                <button class="icon-btn ${isLiked ? 'liked' : ''}" onclick='likeSearchItem(${itemJson})'>${SVG.heart}</button>
+                <button class="pill-btn" onclick='saveSearchItem(${itemJson}, this)'>${saved ? '✓' : '+ К себе'}</button>
+              </div>
+            </div>`;
+        });
+      }
+      box.innerHTML = html;
+      return;
+    }
+
     if (subView.type === 'artist') {
       let html = '<button class="back-btn" onclick="subView=null;render()">← Назад</button>';
       html += `<div class="hero">
@@ -475,6 +521,20 @@ function logPlayStat(track) {
   }).catch(() => {});
 }
 
+function startAudioStream(url) {
+  if (hlsPlayer) { hlsPlayer.destroy(); hlsPlayer = null; }
+
+  if (window.Hls && Hls.isSupported() && url.includes('.m3u8')) {
+    hlsPlayer = new Hls();
+    hlsPlayer.loadSource(url);
+    hlsPlayer.attachMedia(audio);
+    hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => audio.play().catch(() => {}));
+  } else {
+    audio.src = url;
+    audio.play().catch(() => {});
+  }
+}
+
 async function playSearchItem(item, keepWave = false) {
   if (!keepWave) waveMode = false;
   curTrack = {
@@ -488,15 +548,10 @@ async function playSearchItem(item, keepWave = false) {
   };
   updatePlayerUI();
   logPlayStat(curTrack);
-  const boxes = ['lyricsBox', 'fsLyrics'].map(id => document.getElementById(id));
-  boxes.forEach(b => b.innerHTML = '<div class="l-line">Загружаем трек и текст...</div>');
+  loadLyrics(item.searchQuery);
 
   const res = await (await fetch('/stream?q=' + encodeURIComponent(item.searchQuery))).json();
-  if (res.audioUrl) {
-    audio.onloadedmetadata = () => loadLyrics(item.searchQuery);
-    audio.src = res.audioUrl;
-    audio.play().catch(() => {});
-  }
+  if (res.audioUrl) startAudioStream(res.audioUrl);
 }
 
 async function playSaved(id) {
@@ -507,21 +562,14 @@ async function playSaved(id) {
   updatePlayerUI();
   logPlayStat(t);
   const q = t.searchQuery || t.name;
-  const boxes = ['lyricsBox', 'fsLyrics'].map(id => document.getElementById(id));
-  boxes.forEach(b => b.innerHTML = '<div class="l-line">Загружаем трек и текст...</div>');
+  loadLyrics(q);
 
   if (t.url) {
-    audio.onloadedmetadata = () => loadLyrics(q);
-    audio.src = t.url;
-    audio.play().catch(() => {});
+    startAudioStream(t.url);
     return;
   }
   const res = await (await fetch('/stream?q=' + encodeURIComponent(q))).json();
-  if (res.audioUrl) {
-    audio.onloadedmetadata = () => loadLyrics(q);
-    audio.src = res.audioUrl;
-    audio.play().catch(() => {});
-  }
+  if (res.audioUrl) startAudioStream(res.audioUrl);
 }
 function updatePlayerUI() {
   if (!curTrack) return;
@@ -596,14 +644,14 @@ function syncKaraoke(curSec, durSec) {
   }
 }
 
-const togglePlay = () => audio.src && (audio.paused ? audio.play() : audio.pause());
+const togglePlay = () => (audio.src || hlsPlayer) && (audio.paused ? audio.play() : audio.pause());
 audio.onplay = () => ['playBtn', 'fsPlayBtn'].forEach(k => document.getElementById(k).innerHTML = SVG.pause);
 audio.onpause = () => ['playBtn', 'fsPlayBtn'].forEach(k => document.getElementById(k).innerHTML = SVG.play);
 
 const fmt = s => !isFinite(s) || s <= 0 ? '0:00' : Math.floor(s / 60) + ':' + (Math.floor(s % 60) < 10 ? '0' : '') + Math.floor(s % 60);
 
 setInterval(() => {
-  if (!audio.src) return;
+  if (!audio.src && !hlsPlayer) return;
   const pct = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
   ['seek', 'fsSeek'].forEach(k => document.getElementById(k).value = pct);
   ['tCur', 'fsCur'].forEach(k => document.getElementById(k).textContent = fmt(audio.currentTime));
