@@ -399,26 +399,26 @@ function render() {
     }
     html += '<div class="sec-label">Треки</div>';
     if (!searchData.tracks || !searchData.tracks.length) html += '<p style="color:var(--muted)">Ничего не найдено</p>';
-    (searchData.tracks || []).forEach(s => {
+        (searchData.tracks || []).forEach((s, idx) => {
       const saved = db.tracks.find(t => t.searchQuery === s.searchQuery || t.name === s.searchQuery);
       const isLiked = saved && favs.includes(saved.id);
       const isPlaying = curTrack && curTrack.searchQuery === s.searchQuery;
-      const itemJson = JSON.stringify(s).replace(/'/g, "&#39;");
       html += `
         <div class="t-row ${isPlaying ? 'play' : ''}">
-          <div class="t-left" onclick='playSearchItem(${itemJson})'>
+          <div class="t-left" onclick="playSearchIdx(${idx})">
             <div class="t-thumb" style="${artStyle(s)}">${s.cover ? '' : SVG.play}</div>
             <div class="t-meta">
               <div class="t-name">${s.title}</div>
-              <span class="t-artist" onclick="event.stopPropagation();openArtist('${s.artist.replace(/'/g, "\\'")}')">${s.artist}</span>
+              <span class="t-artist" onclick="event.stopPropagation();openArtist('${(s.artist || '').replace(/'/g, "\\'")}')">${s.artist}</span>
             </div>
           </div>
           <div class="t-acts">
-            <button class="icon-btn ${isLiked ? 'liked' : ''}" title="Лайкнуть" onclick='likeSearchItem(${itemJson})'>${SVG.heart}</button>
-            <button class="pill-btn" onclick='saveSearchItem(${itemJson}, this)'>${saved ? 'В медиатеке ✓' : '+ К себе'}</button>
+            <button class="icon-btn ${isLiked ? 'liked' : ''}" title="Лайкнуть" onclick="likeSearchIdx(${idx})">${SVG.heart}</button>
+            <button class="pill-btn" onclick="saveSearchIdx(${idx}, this)">${saved ? 'В медиатеке ✓' : '+ К себе'}</button>
           </div>
         </div>`;
     });
+
     box.innerHTML = html;
     return;
   }
@@ -854,6 +854,34 @@ async function likeSearchItem(item) {
   if (res.track && curTrack && curTrack.searchQuery === item.searchQuery) curTrack = res.track;
   render();
 }
+async function likeSearchItem(item) {
+  const existing = db.tracks.find(t => t.searchQuery === item.searchQuery || t.name === item.searchQuery);
+  if (existing) { await togPl('Избранное', existing.id); return; }
+  const res = await (await fetch('/save_external', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({uid, ...item, like: true})
+  })).json();
+  if (res.db) db = res.db;
+  if (res.track && curTrack && curTrack.searchQuery === item.searchQuery) curTrack = res.track;
+  render();
+}
+
+// --- ВСТАВЛЯЕМ СЮДА ---
+function playSearchIdx(idx) {
+  const item = (searchData.tracks || [])[idx];
+  if (item) playSearchItem(item);
+}
+function likeSearchIdx(idx) {
+  const item = (searchData.tracks || [])[idx];
+  if (item) likeSearchItem(item);
+}
+function saveSearchIdx(idx, btn) {
+  const item = (searchData.tracks || [])[idx];
+  if (item) saveSearchItem(item, btn);
+}
+// ----------------------
+
+async function favCurrent() {
 
 async function favCurrent() {
   if (!curTrack) return;
@@ -913,12 +941,20 @@ document.getElementById('fIn').onchange = async e => {
 audio.volume = 0.8;
 function setVol(v) {
   audio.volume = v / 100;
-  document.getElementById('volBtn').innerHTML = v == 0 ? SVG.volMute : SVG.volOn;
+  const icon = v == 0 ? SVG.volMute : SVG.volOn;
+  ['volBtn', 'fsVolBtn'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = icon;
+  });
+  ['volRange', 'fsVolRange'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && el.value != v) el.value = v;
+  });
 }
 function toggleMute() {
   const r = document.getElementById('volRange');
-  if (audio.volume > 0) { r.dataset.prev = r.value; r.value = 0; setVol(0); }
-  else { const prev = r.dataset.prev || 80; r.value = prev; setVol(prev); }
+  if (audio.volume > 0) { r.dataset.prev = r.value; setVol(0); }
+  else { const prev = r.dataset.prev || 80; setVol(prev); }
 }
 
 async function loadUserDB() {
