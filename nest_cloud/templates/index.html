@@ -3,10 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <title>Nest</title>
-<link rel="stylesheet" href="/static/style.css?v=3">
+<link rel="stylesheet" href="/static/style.css?v=10">
 </head>
 <body>
 <div class="app-shell">
+  <video id="wallVideo" class="wall-video" autoplay loop muted playsinline></video>
+
   <div class="splash" id="splash">
     <div class="sp-logo">Nest</div>
     <div class="sp-sub">твой музыкальный плеер</div>
@@ -28,7 +30,7 @@
     </div>
   </div>
 
-  <!-- Окно входа и регистрации по почте -->
+  <!-- Окно входа и регистрации -->
   <div class="auth-modal" id="authModal">
     <div class="auth-card">
       <div class="auth-title">Вход в Nest</div>
@@ -44,14 +46,14 @@
     </div>
   </div>
 
-  <!-- Окно импорта плейлистов и Избранного с других площадок -->
+  <!-- Окно импорта плейлистов -->
   <div class="auth-modal" id="importModal">
     <div class="auth-card" style="width:420px">
       <div class="auth-title">Перенос музыки в Nest</div>
-      <div class="auth-sub" id="importMsg">Вставь ссылку на открытый плейлист (YouTube, SoundCloud, Яндекс Музыка) или список треков построчно</div>
+      <div class="auth-sub" id="importMsg">Вставь ссылку на открытый плейлист (Яндекс Музыка, YouTube, SoundCloud) или список треков построчно</div>
       <select id="importTarget" class="auth-select">
         <option value="Избранное">Куда: Избранное (Любимые)</option>
-        <option value="__new__">Создать новый плейлист...</option>
+        <option value="__new__">+ Создать новый плейлист...</option>
       </select>
       <input id="importNewName" type="text" placeholder="Название нового плейлиста..." style="display:none">
       <input id="importUrl" type="text" placeholder="Ссылка на плейлист (https://...)">
@@ -65,9 +67,6 @@
     <div class="rail">
       <div class="r-btn act" title="Главная" onclick="setTab('all',this)">
         <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z"/></svg>
-      </div>
-      <div class="r-btn" title="Моя волна" onclick="startWave(this)">
-        <svg viewBox="0 0 24 24"><path d="M2 12c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0M2 17c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0M2 7c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0 3.5-2.5 5 0"/></svg>
       </div>
       <div class="r-btn" title="Любимые" onclick="openSpecial('Избранное',this)">
         <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.7-9.5-9.2C1 7.8 3.5 4.5 7 4.5c2.1 0 3.8 1.1 5 2.7 1.2-1.6 2.9-2.7 5-2.7 3.5 0 6 3.3 4.5 6.8-2 4.5-9.5 9.2-9.5 9.2z"/></svg>
@@ -121,7 +120,7 @@
     </div>
   </div>
 
-  <!-- Компактный плавающий док по центру снизу -->
+  <!-- Компактный плавающий док снизу -->
   <div class="dock">
     <div class="d-left">
       <div class="d-art" id="dArt" onclick="openFS()" title="На весь экран">
@@ -162,7 +161,7 @@
       <button class="icon-btn" id="volBtn" title="Звук" onclick="toggleMute()">
         <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
       </button>
-      <input type="range" id="volRange" min="0" max="100" value="80" style="width:62px;flex:none" oninput="setVol(this.value)">
+      <input type="range" id="volRange" min="0" max="100" value="80" oninput="setVol(this.value)">
       <button class="icon-btn" title="На весь экран" onclick="openFS()">
         <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
       </button>
@@ -180,7 +179,7 @@
         <div class="fs-cover" id="fsCover"></div>
         <div class="fs-title" id="fsTitle">Выбери трек</div>
         <div class="fs-sub" id="fsSub">Nest</div>
-        <div class="d-btns" style="margin-bottom:20px">
+        <div class="d-btns" style="margin-bottom:18px">
           <button class="icon-btn" style="color:#fff" onclick="prevTrack()">
             <svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M19 20L9 12l10-8v16zM5 19V5"/></svg>
           </button>
@@ -192,23 +191,15 @@
           </button>
         </div>
         <div class="prog-wrap" style="color:rgba(255,255,255,0.6)">
-                  <div class="prog-wrap" style="color:rgba(255,255,255,0.6)">
           <span id="fsCur">0:00</span>
           <input type="range" id="fsSeek" value="0" min="0" max="100" style="accent-color:#fff" oninput="seekTo(this.value)">
           <span id="fsDur">0:00</span>
         </div>
-        <!-- ВОТ СЮДА ДОБАВЛЯЕМ ГРОМКОСТЬ -->
         <div class="prog-wrap" style="color:rgba(255,255,255,0.6);margin-top:14px;width:180px">
           <button class="icon-btn" id="fsVolBtn" style="color:#fff" title="Звук" onclick="toggleMute()">
             <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
           </button>
           <input type="range" id="fsVolRange" min="0" max="100" value="80" style="accent-color:#fff" oninput="setVol(this.value)">
-        </div>
-      </div>
-
-          <span id="fsCur">0:00</span>
-          <input type="range" id="fsSeek" value="0" min="0" max="100" style="accent-color:#fff" oninput="seekTo(this.value)">
-          <span id="fsDur">0:00</span>
         </div>
       </div>
       <div class="fs-lyrics" id="fsLyrics">
@@ -220,7 +211,7 @@
 
 <audio id="audio"></audio>
 <script src="https://jsdelivr.net"></script>
-<script src="/static/app.js?v=3"></script>
+<script src="/static/app.js?v=10"></script>
 <script>
 window.addEventListener('DOMContentLoaded', () => {
   setTimeout(() => {
